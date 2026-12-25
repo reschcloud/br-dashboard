@@ -1,0 +1,251 @@
+/* SPDX-FileCopyrightText: 2026 Michael Resch */
+/* SPDX-License-Identifier: EUPL-1.2 */
+
+/* Shared design principles (ADR 0005). Light and dark differ only in the tokens. */
+
+:root {
+  --fs: 15px;
+  --fs-key: 30px; /* key figures only, ADR 0005 */
+  --fw: 600;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --radius: 14px;
+  --radius-ctl: 10px;
+  --ctl-h: 40px;
+  --gap: 12px;
+}
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111214;
+  --surface: #1b1c1f;
+  --surface-2: #26272b;
+  --surface-3: #323338;
+  --text: #f2f2f2;
+  --muted: #9a9ca1;
+  --line: rgba(255, 255, 255, .08);
+  --line-strong: rgba(255, 255, 255, .28);
+  --accent: #4d7cf5;
+  --ok: #34c759;
+  --warn: #ff8a00;
+  --err: #e82127;
+  --idle: #8e8e93;
+  --warn-text: #ffb454;
+  --err-text: #ff8a8a;
+  --bar: #00a888;
+  --alarm: #c62828; /* old data; white text, the same in both themes */
+  /* European avalanche danger scale: fixed colors, the same in both themes */
+  --dl1: #ccff66;
+  --dl2: #ffff00;
+  --dl3: #ff9900;
+  --dl4: #ff0000;
+  --dl5: #000000;
+  --dl-edge: transparent;
+  --dl5-edge: #ff0000;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eceef1;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --surface-3: #e1e4e8;
+  --text: #171a20;
+  --muted: #5c5e62;
+  --line: rgba(0, 0, 0, .10);
+  --line-strong: rgba(0, 0, 0, .35);
+  --accent: #3e6ae1;
+  --ok: #1f9d45;
+  --warn: #c66a00;
+  --err: #c62828;
+  --idle: #74767b;
+  --warn-text: #9a5b00;
+  --err-text: #c62828;
+  --bar: #00b894;
+  --dl-edge: rgba(0, 0, 0, .35); /* yellow needs an edge on white */
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--fs)/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p { margin: 0; font-size: var(--fs); }
+h1, h2, h3, strong, th { font-weight: var(--fw); }
+a { color: var(--accent); }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.muted { color: var(--muted); }
+.warn-text { color: var(--warn-text); }
+.err-text { color: var(--err-text); }
+.nowrap { white-space: nowrap; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plain { list-style: none; margin: 0; padding: 0; }
+
+.icon { width: 1.2em; height: 1.2em; fill: currentColor; flex: none; }
+.icon.ok { color: var(--ok); }
+.icon.warn { color: var(--warn); }
+.icon.err { color: var(--err); }
+.with-icon, .badge { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Old data: must be seen from across the room (ADR 0005). */
+.alarm { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: var(--radius-ctl); background: var(--alarm); color: #ffffff; font-size: 18px; }
+.alarm strong { letter-spacing: .04em; }
+.alarm.tag { display: inline-flex; gap: 4px; margin-right: 6px; padding: 0 6px; border-radius: 6px; font-size: var(--fs); font-weight: var(--fw); }
+.card.old { box-shadow: inset 0 0 0 4px var(--alarm); }
+tr.old td { color: var(--muted); }
+
+/* ---------------------------------------------------------------- Layout */
+
+.top { display: flex; align-items: center; gap: 16px; padding: 10px 16px 0; min-height: 50px; }
+.top h1 { flex: 1; }
+main { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--gap); padding: 10px 16px; }
+.card { grid-column: span 2; background: var(--surface); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
+.card > header, dialog > header { display: flex; align-items: center; gap: 8px; min-height: var(--ctl-h); margin-bottom: 6px; }
+.card > header h2, dialog > header h2 { flex: 1; min-width: 0; }
+.body { display: flex; flex-direction: column; gap: 12px; }
+.scroll-x { overflow-x: auto; }
+footer { display: flex; justify-content: space-between; gap: 24px; padding: 4px 16px 16px; color: var(--muted); }
+footer #version { white-space: nowrap; }
+
+/* ---------------------------------------------------------------- Controls */
+
+button, select { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+.icon-btn { display: grid; place-items: center; width: var(--ctl-h); height: var(--ctl-h); border-radius: var(--radius-ctl); color: var(--muted); flex: none; }
+select { height: var(--ctl-h); max-width: 62%; padding: 0 10px; border-radius: var(--radius-ctl); background: var(--surface-2); }
+option { background: var(--surface); color: var(--text); }
+.seg { display: inline-flex; padding: 3px; border-radius: var(--radius-ctl); background: var(--surface-2); }
+.seg button { height: calc(var(--ctl-h) - 6px); padding: 0 12px; border-radius: 8px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); }
+@media (hover: hover) {
+  .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+  .seg button:hover { color: var(--text); }
+}
+.icon-btn:active { background: var(--surface-3); }
+@media (pointer: coarse) {
+  :root { --ctl-h: 44px; }
+  .seg button { height: var(--ctl-h); }
+  select { font-size: 16px; }
+}
+
+/* ---------------------------------------------------------------- Avalanche danger */
+
+.dl0 { background: var(--surface-3); fill: var(--surface-3); }
+.dl1 { background: var(--dl1); fill: var(--dl1); }
+.dl2 { background: var(--dl2); fill: var(--dl2); }
+.dl3 { background: var(--dl3); fill: var(--dl3); }
+.dl4 { background: var(--dl4); fill: var(--dl4); }
+.dl5 { background: var(--dl5); fill: var(--dl5); }
+.danger { display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; }
+.mountain { width: 116px; flex: none; stroke: var(--dl-edge); stroke-width: 1; }
+.mountain .dl5 { stroke: var(--dl5-edge); }
+.level { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-ctl); font-size: var(--fs-key); font-weight: var(--fw); line-height: 1; color: #111214; flex: none; box-shadow: inset 0 0 0 1px var(--dl-edge); }
+.level.dl0 { color: var(--text); }
+.level.dl5 { color: #ffffff; box-shadow: inset 0 0 0 2px var(--dl5-edge); }
+.rating { display: flex; align-items: center; gap: 12px; }
+.rating + .rating { margin-top: 10px; }
+.rating div { line-height: 1.3; }
+#bulletin .body > p:not(.alarm), .report p { max-width: 60ch; } /* about 70 characters: 45 to 75 read best */
+.report > div { display: flex; flex-direction: column; gap: 12px; }
+.problems { display: flex; flex-wrap: wrap; margin-left: 20px; gap: 10px 28px; }
+.problems li { display: flex; align-items: center; gap: 10px; }
+.rose { width: 38px; flex: none; stroke: var(--surface); stroke-width: .8; }
+.rose .on { fill: var(--text); }
+.rose .off { fill: var(--surface-3); }
+
+/* ---------------------------------------------------------------- Values */
+
+.figures { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px 16px; }
+.figure { display: flex; flex-direction: column; }
+.figure .with-icon { white-space: nowrap; }
+.key-value { font-size: var(--fs-key); font-weight: var(--fw); line-height: 1.25; white-space: nowrap; }
+.key-value small { font-size: var(--fs); font-weight: 400; color: var(--muted); }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; color: var(--muted); font-weight: 400; vertical-align: bottom; }
+th.num { text-align: right; white-space: normal; }
+th, td { padding: 5px 0 5px 12px; }
+th:first-child, td:first-child { padding-left: 0; }
+tbody tr { border-top: 1px solid var(--line); }
+tr[aria-current] td { font-weight: var(--fw); }
+.name .icon { margin: 0; }
+.bars tbody tr { border: 0; }
+.bars td { padding-top: 3px; padding-bottom: 3px; }
+.bars .name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track { width: 45%; }
+.track > div { display: flex; align-items: center; gap: 8px; }
+.rail { flex: 1; }
+.bar { display: block; height: 12px; border-radius: 0 4px 4px 0; background: var(--bar); }
+.track .num { min-width: 28px; }
+
+/* ---------------------------------------------------------------- Webcams, dialogs */
+
+.cam { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.cam img { display: block; width: 100%; height: auto; border-radius: var(--radius-ctl); background: var(--surface-2); }
+dialog { width: min(560px, calc(100vw - 24px)); padding: 14px 16px 18px; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--text); }
+dialog::backdrop { background: rgba(0, 0, 0, .6); }
+dialog h3 { margin: 14px 0 4px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; flex-wrap: wrap; }
+#sources .row { min-height: 34px; }
+
+#bulletin, #webcam, #snow { grid-column: span 3; }
+#bulletin { grid-row: span 2; }
+#stations { grid-column: span 6; }
+#snow, #webcam { align-self: start; }
+
+/* Wall display: everything on one screen, nobody scrolls. The page is always 16:9 or 9:16;
+   fitPage() scales it to the window (ADR 0009). */
+@media (min-width: 1500px) and (min-height: 850px) and (orientation: landscape),
+  (min-width: 850px) and (min-height: 1500px) and (orientation: portrait) {
+  html { display: grid; height: 100%; overflow: hidden; background: var(--bg); }
+  body { display: flex; flex-direction: column; margin: auto; }
+  main { flex: 1; min-height: 0; padding-bottom: 6px; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  footer { padding-bottom: 8px; }
+  .card { display: flex; flex-direction: column; grid-column: span 4; padding-top: 8px; padding-bottom: 10px; }
+  .card > .body { flex: 1; min-height: 0; }
+  #snow, #webcam { align-self: stretch; }
+  #bulletin { padding-bottom: 6px; }
+  #bulletin .body { overflow: hidden; }
+  .report { flex: 1; min-height: 6em; overflow: hidden; } /* scrollReport() moves the text */
+  .cam { flex: 1; min-height: 0; }
+  .cam img { flex: 1; min-height: 0; object-fit: contain; background: none; }
+  .figures { gap: 4px 12px; }
+  #bulletin .problems { flex-direction: column; margin-left: 40px; }
+  #stations .name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #snow table { line-height: 1.2; }
+  #snow td { padding-top: 2px; padding-bottom: 2px; }
+}
+@media (min-width: 1500px) and (min-height: 850px) and (orientation: landscape) {
+  body { width: 1920px; height: 1080px; }
+  main { grid-template-rows: auto minmax(0, 1fr) auto; }
+  #bulletin { grid-area: 2 / 1 / span 2 / span 4; }
+  #webcam { grid-area: 2 / 5 / auto / span 4; }
+  #snow { grid-area: 3 / 5 / auto / span 4; }
+  #stations { grid-area: 2 / 9 / span 2 / span 4; }
+}
+@media (min-width: 850px) and (min-height: 1500px) and (orientation: portrait) {
+  body { width: 1080px; height: 1920px; }
+  main { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  #bulletin { grid-area: 2 / 1 / auto / span 12; }
+  #webcam { grid-area: 3 / 1 / auto / span 6; }
+  #snow { grid-area: 3 / 7 / auto / span 6; }
+  #stations { grid-area: 4 / 1 / auto / span 12; }
+  .report > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px; }
+  .cam { contain: size; contain-intrinsic-height: 340px; } /* the snow table sets the height of the row */
+  #stations table { line-height: 1.2; }
+  #stations td { padding-top: 3px; padding-bottom: 3px; }
+  #stations .name { max-width: 340px; }
+}
+@media (max-width: 760px) {
+  .top, main, footer { padding-left: 10px; padding-right: 10px; }
+  .card.tile, #bulletin, #webcam, #snow, #stations { grid-column: span 6; }
+  #bulletin { grid-row: auto; }
+  .bars th:nth-child(2), .bars td:nth-child(2) { display: none; }
+  .bars .name { max-width: 150px; }
+  .track { width: 40%; }
+  footer { flex-direction: column; gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

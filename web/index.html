@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Michael Resch -->
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111214">
+  <title>BR Dashboard</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1 data-t="place"></h1>
+    <span id="state" class="badge" role="status"></span>
+    <button id="open-settings" class="icon-btn" type="button" data-label="settings" data-icon="cog"></button>
+  </header>
+
+  <main>
+    <section class="card tile" aria-labelledby="h-current-1">
+      <header>
+        <h2 id="h-current-1" data-t="current"></h2>
+        <select data-label="station" autocomplete="off"></select>
+      </header>
+      <div class="body"></div>
+    </section>
+
+    <section class="card tile" aria-labelledby="h-current-2">
+      <header>
+        <h2 id="h-current-2" data-t="current"></h2>
+        <select data-label="station" autocomplete="off"></select>
+      </header>
+      <div class="body"></div>
+    </section>
+
+    <section class="card tile" aria-labelledby="h-current-3">
+      <header>
+        <h2 id="h-current-3" data-t="current"></h2>
+        <select data-label="station" autocomplete="off"></select>
+      </header>
+      <div class="body"></div>
+    </section>
+
+    <section class="card" id="bulletin" aria-labelledby="h-bulletin">
+      <header><h2 id="h-bulletin" data-t="bulletin"></h2></header>
+      <div class="body"></div>
+    </section>
+
+    <section class="card" id="webcam" aria-labelledby="h-webcam">
+      <header><h2 id="h-webcam" data-t="webcams"></h2></header>
+      <div class="body"></div>
+    </section>
+
+    <section class="card" id="snow" aria-labelledby="h-snow">
+      <header><h2 id="h-snow" data-t="snowHeights"></h2></header>
+      <div class="body"></div>
+    </section>
+
+    <section class="card" id="stations" aria-labelledby="h-stations">
+      <header><h2 id="h-stations" data-t="stations"></h2></header>
+      <div class="body scroll-x"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span id="credits"></span>
+    <span id="version"></span>
+  </footer>
+
+  <dialog id="settings" aria-labelledby="h-settings">
+    <header>
+      <h2 id="h-settings" data-t="settings"></h2>
+      <button class="icon-btn" type="button" data-close data-label="close" data-icon="close"></button>
+    </header>
+    <div class="row"><span data-t="theme"></span><div class="seg" id="theme" role="group" data-label="theme"></div></div>
+    <div class="row"><span data-t="language"></span><div class="seg" id="lang" role="group" data-label="language"></div></div>
+    <div class="row"><span data-t="interval"></span><div class="seg" id="interval" role="group" data-label="interval"></div></div>
+    <h3 data-t="sources"></h3>
+    <div id="sources"></div>
+  </dialog>
+
+</body>
+</html>

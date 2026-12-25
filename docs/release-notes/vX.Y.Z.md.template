@@ -1,0 +1,42 @@
+# BR Dashboard X.Y.Z
+
+{{ONE_SENTENCE_SUMMARY_FROM_THE_USERS_POINT_OF_VIEW}}
+
+## New
+
+- {{WHAT_USERS_CAN_DO_NOW}}
+
+## Changed
+
+- {{WHAT_BEHAVES_DIFFERENTLY}}
+
+## Fixed
+
+- {{WHAT_WAS_BROKEN}}
+
+## Upgrade notes
+
+None.
+
+## Update
+
+{{UPDATE_INSTRUCTIONS}}
+
+<!--
+Mandatory sections: "Upgrade notes" (shown by setup.sh before an update; write "None." or
+list what operators must know or do) and "Update" with the exact update steps for the app
+type. Examples for the upgrade notes:
+- New setting `APP_FOO` in `.env.example`; setup.sh adds it with the default.
+- `compose.yaml` changed: setup.sh replaces it; port the change into
+  `compose.override.yaml` if you had edited the old file.
+- The first start migrates the database and takes a few minutes.
+
+Update section for Docker apps:
+
+```sh
+./setup.sh update
+```
+
+Without the script: set `BRD_VERSION=X.Y.Z` in `.env`, then
+`docker compose pull && docker compose up -d`.
+-->
