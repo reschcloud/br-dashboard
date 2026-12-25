@@ -396,8 +396,13 @@ tar_backup() {  # tar_backup NAME → prints the archive path; stops the contain
   check_backup_space $paths
   running=$($COMPOSE ps -q 2>/dev/null || true)
   if [ -n "$running" ]; then
-    trap '$COMPOSE start >/dev/null 2>&1; exit 1' INT TERM HUP   # never leave the app stopped
-    $COMPOSE stop >/dev/null 2>&1
+    # Interrupted: never leave the app stopped. Finish the stop first, or "start" does nothing.
+    trap 'trap "" INT TERM HUP; $COMPOSE stop >/dev/null 2>&1; $COMPOSE start >/dev/null 2>&1; exit 1' INT TERM HUP
+    # with "||": otherwise "set -e" ends the shell before the trap runs
+    $COMPOSE stop >/dev/null 2>&1 || {
+      $COMPOSE start >/dev/null 2>&1 || true
+      die "Could not stop the app for the backup."
+    }
   fi
   # shellcheck disable=SC2086  # paths is a list
   if ! with_root_fallback tar czpf "$file" $paths; then

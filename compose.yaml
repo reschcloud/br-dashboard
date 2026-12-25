@@ -38,6 +38,7 @@ services:
     logging: *logging
     env_file: .env
     entrypoint: ["python3", "-m", "backend"]
+    stop_signal: SIGTERM   # the nginx image sets SIGQUIT
     # Starts as root only to continue as the owner of data/.
     user: "0:0"
     cap_drop: [ALL]
