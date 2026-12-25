@@ -36,7 +36,7 @@ SERVICE="app"            # compose service of the app (healthcheck required)
 DATA_DIRS="data"         # everything persistent; part of every backup
 KEEP_BACKUPS=7           # backups to keep in backups/ (all backup types)
 WAIT_SECONDS=600         # how long to wait for "healthy" (migrations can be slow)
-FALLBACK_VERSION=""      # only if GitHub cannot be asked (rate limit); scripts/release.sh keeps it current
+FALLBACK_VERSION="0.1.0"      # only if GitHub cannot be asked (rate limit); scripts/release.sh keeps it current
 
 # Hooks: override in this section if the app needs more than the defaults. They run in the
 # installation folder and may use the helpers below (info, ask, confirm, env_get, env_set, …).
