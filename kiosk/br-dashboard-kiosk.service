@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+[Unit]
+Description=BR Dashboard on all connected screens
+After=systemd-user-sessions.service systemd-logind.service dbus.socket docker.service getty@tty1.service
+Wants=systemd-logind.service dbus.socket
+Conflicts=getty@tty1.service display-manager.service
+# 60 failures in one hour (at least 10 minutes without a picture): restart the device, but not
+# more than once a day.
+StartLimitIntervalSec=1h
+StartLimitBurst=60
+OnFailure=br-dashboard-kiosk-recover.service
+
+[Service]
+User=br-kiosk
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=br-dashboard-kiosk
+UtmpIdentifier=tty1
+UtmpMode=user
+EnvironmentFile=-/etc/br-dashboard-kiosk.conf
+Environment=XDG_SESSION_TYPE=wayland
+# Start also without keyboard and mouse.
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+WorkingDirectory=/var/lib/br-dashboard-kiosk
+ExecStart=/usr/bin/python3 /usr/local/lib/br-dashboard-kiosk/kiosk.py
+# The login session keeps the children outside this unit: end what is left of them.
+ExecStopPost=-+/usr/bin/pkill -KILL -u br-kiosk
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+# kiosk.py reports after every round; sway must answer for that.
+WatchdogSec=180
+NotifyAccess=main
+LimitCORE=0
+OOMPolicy=continue
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

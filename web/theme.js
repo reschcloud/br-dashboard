@@ -13,6 +13,7 @@
   function preference() {
     try {
       var p = window.localStorage.getItem(KEY);
+      if (!p) p = new URLSearchParams(window.location.search).get("theme"); // kiosk mode
       return p === "light" || p === "dark" ? p : "auto";
     } catch (e) {
       return "auto"; // storage blocked

@@ -1,0 +1,174 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Fetch the public sources again and again and write data/ (ADR 0011).
+
+    python3 -m backend          run until stopped (the container "fetcher")
+    python3 -m backend --once   fetch every source once (development)
+"""
+
+import os
+import shutil
+import signal
+import sys
+import threading
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from backend import sources
+
+DATA = Path(os.environ.get("BRD_DATA_DIR") or Path(__file__).resolve().parent.parent / "data")
+ALIVE = Path("/tmp/alive")  # read by the healthcheck in compose.yaml
+SOURCES = {"bulletin": sources.get_bulletin, "stations": sources.get_stations, "webcams": sources.get_webcams}
+INTERVAL_S = {"bulletin": 3600, "stations": 600, "webcams": 600}
+BULLETIN_DUE_H = 23  # a new bulletin comes every day; look for it often from here on
+BULLETIN_DUE_S = 300  # also the longest pause after a failure
+RETRY_S = 30  # after a failure; doubles up to the normal interval
+STUCK_S = 900  # one fetch takes this long: end the process, Docker starts it again
+MIN_FREE = 50 * 1024 * 1024
+NGINX_UID = 101
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def enabled(name):
+    value = os.environ.get(f"BRD_FETCH_{name.upper()}", "on")
+    return value.strip().lower() not in ("off", "0", "false", "no")
+
+
+class Store:
+    """The content of snapshot.json; written again after every fetch.
+
+    It starts empty: after a power cut the clock may be behind, and stored data would look
+    current (ADR 0010). Only data that this process has fetched is published.
+    """
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.lock = threading.Lock()
+        self.snapshot = {"generated": None}
+        for name in SOURCES:
+            self.snapshot[name] = {"ok": False, "time": None, "data": None} if enabled(name) else {
+                "ok": True, "off": True, "time": None, "data": None}
+
+    def write(self):
+        sources.write(self.folder / "snapshot.json", self.snapshot)
+
+    def succeeded(self, name, data, moment):
+        with self.lock:
+            self.snapshot[name] = {"ok": True, "time": moment, "data": data}
+            self.snapshot["generated"] = sources.iso(datetime.now(UTC))
+            self.write()
+
+    def failed(self, name):
+        """Keep the previous data: the page hides it when it is too old (ADR 0010)."""
+        with self.lock:
+            self.snapshot[name]["ok"] = False
+            self.write()
+
+
+def run(name, store):
+    """Fetch one source; return whether it worked."""
+    try:
+        if shutil.disk_usage(store.folder).free < MIN_FREE:
+            raise OSError("less than 50 MB free")
+        data, moment = SOURCES[name](store.snapshot[name]["data"], store.folder)
+        store.succeeded(name, data, moment)
+        log(f"ok      {name} ({moment})")
+        return True
+    except Exception as e:  # whatever a source delivers, the loop must go on
+        log(f"FAILED  {name}: {type(e).__name__}: {e}")
+    try:
+        store.failed(name)
+    except Exception as e:
+        log(f"FAILED  writing snapshot.json: {e}")
+    return False
+
+
+def pause(name, failures, moment, now=None):
+    """Seconds until the next fetch."""
+    if failures:
+        longest = BULLETIN_DUE_S if name == "bulletin" else INTERVAL_S[name]
+        return min(RETRY_S * 2 ** min(failures - 1, 10), longest)
+    if name == "bulletin":
+        age = (now or datetime.now(UTC)) - datetime.fromisoformat(moment)
+        if age.total_seconds() > BULLETIN_DUE_H * 3600:
+            return BULLETIN_DUE_S
+    return INTERVAL_S[name]
+
+
+def drop_privileges(folder):
+    """Started as root: continue as the owner of data/, so that backups need no root rights."""
+    if os.getuid() != 0:
+        return
+    owner = folder.stat()
+    uid, gid = owner.st_uid, owner.st_gid
+    if uid == 0:  # installed with sudo, or created by Docker
+        uid = gid = NGINX_UID
+        for path in (folder, *folder.rglob("*")):
+            os.chown(path, uid, gid, follow_symlinks=False)
+    os.setgroups([])
+    os.setgid(gid)
+    os.setuid(uid)
+
+
+def give_up(reason):
+    """End at once, Docker starts the container again. A normal exit would wait for threads that hang."""
+    log(f"FAILED  {reason}, restart")
+    os._exit(1)
+
+
+def serve(store):
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    started = {}  # running fetches
+
+    def loop(name):
+        failures = 0
+        while True:
+            started[name] = time.monotonic()
+            failures = 0 if run(name, store) else failures + 1
+            del started[name]
+            time.sleep(pause(name, failures, store.snapshot[name]["time"]))
+
+    threads = []
+    for name in SOURCES:
+        if enabled(name):
+            threads.append(threading.Thread(target=loop, args=(name,), name=name, daemon=True))
+            threads[-1].start()
+        else:
+            log(f"off     {name}")
+    while not stop.is_set():
+        for name, since in list(started.items()):
+            if time.monotonic() - since > STUCK_S:
+                give_up(f"{name}: no answer for {STUCK_S} s")
+        for thread in threads:
+            if not thread.is_alive():
+                give_up(f"{thread.name}: ended")
+        ALIVE.touch()
+        stop.wait(15)
+    return 0
+
+
+def main(args):
+    DATA.mkdir(parents=True, exist_ok=True)
+    drop_privileges(DATA)
+    os.umask(0o022)
+    try:
+        DATA.chmod(0o755)  # nginx reads the files as another user
+    except PermissionError:
+        log(f"cannot change the mode of {DATA}; the web server must be able to read it")
+    store = Store(DATA)
+    store.write()
+    if args == ["--once"]:
+        return 0 if all([run(name, store) for name in SOURCES if enabled(name)]) else 1
+    if args:
+        raise SystemExit(__doc__)
+    return serve(store)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -5,7 +5,7 @@ import re
 import unittest
 from pathlib import Path
 
-from scripts import snapshot
+from backend import sources
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 DE, EN = (json.loads((WEB / "i18n" / f"{lang}.json").read_text()) for lang in ("de", "en"))
@@ -25,9 +25,9 @@ class Dictionaries(unittest.TestCase):
         self.assertEqual(used - DE.keys(), set())
 
     def test_every_webcam_and_level_has_a_name(self):
-        for name in snapshot.WEBCAMS:
+        for name in sources.WEBCAMS:
             self.assertIn(f"cam.{name}", DE)
-        for level in snapshot.LEVELS.values():
+        for level in sources.LEVELS.values():
             self.assertIn(f"level.{level}", DE)
 
     def test_icons_exist(self):

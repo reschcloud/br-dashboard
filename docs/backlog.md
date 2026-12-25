@@ -1,21 +1,18 @@
 # Backlog
 
-Open points and ideas. Done items are removed (the release notes record them); decisions
-go into an ADR.
+Offene Punkte und Ideen. Erledigtes wird entfernt (es steht in den Release Notes), Entscheidungen
+kommen in ein ADR.
 
-## Next
+## Als Nächstes
 
-- [ ] Backend that replaces `scripts/snapshot.py`: stations and webcams every 5–10 min,
-      bulletin every hour, with an off switch per source (ADR 0006)
-- [ ] Update check (ADR 0004)
-- [ ] Test on the Raspberry Pi (arm64)
+- [ ] Test auf dem Raspberry Pi (arm64, HDMI, Watchdog), danach das erste Release
+- [ ] Prüfung auf neue Releases (ADR 0004)
 
-## Later
+## Später
 
-- [ ] Telegram notifications: danger level rises, source fails (STANDARD.md, section 12)
-- [ ] First release; needs the backend (ADR 0003)
+- [ ] Telegram-Benachrichtigungen: Gefahrenstufe steigt, Quelle fällt aus (STANDARD.md, Abschnitt 12)
 
-## Ideas, not decided
+## Ideen, nicht entschieden
 
-- Settings on the server instead of cookies (ADR 0007)
-- Bulletin of Styria (AT-06) for the area south of Mitterbach
+- Einstellungen auf dem Server statt in Cookies (ADR 0007)
+- Lagebericht der Steiermark (AT-06) für das Gebiet südlich von Mitterbach

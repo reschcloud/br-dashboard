@@ -9,14 +9,20 @@ name: br-dashboard
 services:
   app:
     image: ghcr.io/reschcloud/br-dashboard:${BRD_VERSION:?set BRD_VERSION in .env}
-    restart: unless-stopped
-    env_file: .env
+    restart: always   # also after a power cut in the middle of a backup
+    logging: &logging   # small logs: the SD card of a Raspberry Pi
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
     ports:
       # 127.0.0.1: only a reverse proxy on this host can reach the app.
       # BRD_BIND=0.0.0.0 exposes it directly (only with the app's own TLS).
       - "${BRD_BIND:-127.0.0.1}:${BRD_PORT:-8020}:8000"
     volumes:
-      - ./data:/data:ro   # the page only reads; scripts/snapshot.py writes (ADR 0006)
+      - ./data:/data:ro   # the web server only reads; the fetcher writes (ADR 0011)
     healthcheck:
       # /healthz answers 200 when the app is ready (the web server runs).
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/healthz"]
@@ -25,3 +31,26 @@ services:
       retries: 3
       start_period: 10s
 
+  # Fetches the public sources and writes data/. Not reachable from the network.
+  fetcher:
+    image: ghcr.io/reschcloud/br-dashboard:${BRD_VERSION:?set BRD_VERSION in .env}
+    restart: always
+    logging: *logging
+    env_file: .env
+    entrypoint: ["python3", "-m", "backend"]
+    # Starts as root only to continue as the owner of data/.
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - ./data:/data
+    healthcheck:
+      # The main loop renews this file every 15 s, also when a source is down.
+      test: ["CMD-SHELL", "find /tmp/alive -mmin -2 | grep -q ."]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

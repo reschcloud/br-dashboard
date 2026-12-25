@@ -1,32 +1,33 @@
-# 0006 – A static page reads snapshot files from `data/`
+# 0006 – Eine statische Seite liest Dateien aus `data/`
 
-- Status: accepted
-- Date: 2026-12-25
+- Status: angenommen, ergänzt durch 0011
+- Datum: 2026-12-25
 
-## Context
+## Kontext
 
-The dashboard combines three public sources. The browser must not load from third parties
-(STANDARD.md, section 11), and the webcam server sends no CORS headers. The app runs on a
-Raspberry Pi. The design should be tried out before the backend is built.
+Das Dashboard verbindet drei öffentliche Quellen. Der Browser darf nichts von Dritten laden
+(STANDARD.md, Abschnitt 11), und der Webcam-Server sendet keine CORS-Kopfzeilen. Die App läuft auf
+einem Raspberry Pi. Die Gestaltung soll vor dem Bau des Backends erprobt werden.
 
-## Decision
+## Entscheidung
 
-- The page (`web/`) is static: HTML, CSS and JavaScript modules, no build step, no framework.
-- It reads only `data/snapshot.json` and `data/webcams/*.jpg`.
-  These files are the interface between the page and whatever fetches the data.
-- `scripts/snapshot.py` writes them once per call. It is a stand-in for the backend.
-- A source that fails keeps its previous data and is marked `ok: false`. Files are replaced
-  atomically.
-- The container has nginx only. It mounts `data/` read-only and serves only these files.
+- Die Seite (`web/`) ist statisch: HTML, CSS und JavaScript-Module, kein Build-Schritt, kein
+  Framework.
+- Sie liest nur `data/snapshot.json` und `data/webcams/*.jpg`. Diese Dateien sind die Schnittstelle
+  zwischen der Seite und dem Programm, das die Daten holt.
+- `scripts/snapshot.py` schreibt sie einmal pro Aufruf. Das Skript vertritt das Backend.
+- Eine Quelle, die ausfällt, behält ihre bisherigen Daten und wird mit `ok: false` markiert. Dateien
+  werden atomar ersetzt.
+- Der Container enthält nur nginx. Er bindet `data/` nur lesend ein und liefert nur diese Dateien aus.
 
-## Consequences
+## Folgen
 
-The backend can replace the script without changes to the page. Until then nothing fetches
-on its own: the page checks for new files every minute, but the script must run. The fetched
-files, including the webcam images, stay out of Git.
+Das Backend kann das Skript ersetzen, ohne dass sich die Seite ändert. Bis dahin holt nichts die Daten
+von selbst: Die Seite sucht jede Minute nach neuen Dateien, aber das Skript muss laufen. Die
+abgerufenen Dateien, auch die Webcam-Bilder, bleiben außerhalb von Git.
 
-## Alternatives considered
+## Verworfene Alternativen
 
-- **The browser asks the sources directly** – violates the network rule, does not work for
-  the webcams, and every display would load the sources.
-- **Backend first** – the layout decides which data the backend needs.
+- **Der Browser fragt die Quellen direkt ab** – verletzt die Netzregel, funktioniert bei den Webcams
+  nicht, und jeder Bildschirm würde die Quellen belasten.
+- **Zuerst das Backend** – das Layout entscheidet, welche Daten das Backend braucht.

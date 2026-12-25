@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ICONS = [
-    "alert", "cctv", "check-circle", "clock-alert-outline", "close", "cog",
+    "alert", "check-circle", "clock-alert-outline", "close", "cog",
     "database-off-outline", "image-broken-variant", "landslide", "navigation",
     "snowflake",
     "trending-down", "trending-neutral", "trending-up",

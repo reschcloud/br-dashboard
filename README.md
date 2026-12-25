@@ -1,90 +1,117 @@
 # BR Dashboard
 
-BR Dashboard shows the current avalanche danger, station values, snow heights and webcams around Mitterbach am Erlaufsee on one screen.
+BR Dashboard zeigt die aktuelle Lawinengefahr, Stationswerte, Schneehöhen und Webcams rund um Mitterbach am Erlaufsee auf einem Bildschirm.
 
-![Dashboard with three station tiles, avalanche bulletin, webcam placeholder, snow heights and station table](docs/screenshots/main.png)
+![Dashboard mit drei Stationskacheln, Lagebericht, Platzhalter für die Webcam, Schneehöhen und Stationstabelle](docs/screenshots/main.png)
 
-> **Preview:** there is no release and no backend yet. A script fetches the data once per
-> call (see [Development](#development)). The install and update commands work from the first
-> release.
+> **Nur für den privaten Betrieb.** Die App lädt Daten und Bilder von Dritten. Der Betreiber ist
+> dafür verantwortlich, die Nutzungsrechte der Quellen einzuhalten:
+> [Privater Betrieb und Nutzungsrechte](#privater-betrieb-und-nutzungsrechte).
 
-## Quickstart
+## Schnellstart
 
-You need a Linux server (amd64 or arm64) with Docker and the Compose plugin. If Docker is
-missing, the script offers to install it.
+Voraussetzung ist ein 64-Bit-Linux (amd64 oder arm64), zum Beispiel ein Raspberry Pi 4 oder 5 mit
+Raspberry Pi OS Lite (64-Bit). Fehlt Docker, installiert das Skript es nach einer Rückfrage.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/reschcloud/br-dashboard/main/setup.sh | sh
 ```
 
-The script creates the folder `br-dashboard`, creates `.env`, starts the latest release
-and shows the address. Then open
-`http://<server>:8020`.
+Das Skript legt den Ordner `br-dashboard` und die Datei `.env` an, startet das neueste Release und
+zeigt die Adresse. Es fragt, ob andere Geräte im Netz das Dashboard öffnen dürfen (Vorgabe: nein).
+Auf einem Raspberry Pi bietet es an, das Dashboard auf den angeschlossenen Bildschirmen zu zeigen.
+Danach `http://<server>:8020` öffnen, auf dem Gerät selbst `http://127.0.0.1:8020`.
 
-**Update** – in the installation folder: `./setup.sh update` (details: [Update](#update)).
+**Update** – im Installationsordner: `./setup.sh update` (Einzelheiten: [Update](#update)).
 
-**Uninstall** – in the installation folder: `./setup.sh uninstall`. It stops and removes the
-app and asks before it deletes `data/`, `.env` and `backups/`; then delete the folder.
+**Deinstallation** – im Installationsordner: `./setup.sh uninstall`. Das Skript stoppt und entfernt
+die App. Vor dem Löschen von `data/`, `.env` und `backups/` fragt es nach.
 
 ## Update
 
-In the installation folder:
+Im Installationsordner:
 
 ```sh
 ./setup.sh update
 ```
 
-Before an update, `setup.sh` shows the upgrade notes and makes a backup; if
-something goes wrong, `./setup.sh rollback` returns to the previous version and its data.
+Vor dem Update zeigt `setup.sh` die Hinweise zum Update und macht ein Backup. Schlägt das Update fehl,
+stellt `./setup.sh rollback` die vorherige Version und ihre Daten wieder her.
 
-## Features
+## Funktionen
 
-- Runs without operation: one screen in 16:9 or 9:16 (from 1500 × 850 or 850 × 1500 px), no scrolling, new data every minute
-- Avalanche bulletin for the Ybbstaler Alpen: levels, problems, aspects and the full text; a long text scrolls slowly by itself
-- 3 equal tiles with the current values of any of the stations within 20 km
-- Snow heights and new snow in comparison, table of all stations
-- Webcams of the Gemeindealpe and the Hüttenkogel, one at a time; the interval can be set (5 to 60 seconds)
-- No old data: a red warning replaces the bulletin after 24 hours, station values and webcam images after 2 hours
-- German and English; light and dark theme
+- Betrieb ohne Bedienung: eine Seite in 16:9 oder 9:16 ohne Scrollen, jede Minute auf dem neuesten Stand
+- Lagebericht für die Ybbstaler Alpen: Gefahrenstufen, Probleme, Expositionen und der volle Text. Ein
+  langer Text läuft langsam von selbst durch.
+- 3 gleiche Kacheln mit den aktuellen Werten beliebiger Stationen im Umkreis von 20 km
+- Schneehöhen und Neuschnee im Vergleich, Tabelle aller Stationen
+- Webcams der Gemeindealpe und des Hüttenkogels im Wechsel, 5 bis 60 Sekunden pro Bild
+- Keine veralteten Daten: Eine rote Warnung ersetzt den Lagebericht nach 24 Stunden, Stationswerte und
+  Webcam-Bilder nach 2 Stunden.
+- Anzeige auf jedem HDMI-Bildschirm des Raspberry Pi, behebt Störungen von selbst
+- Deutsch und Englisch, helle und dunkle Darstellung
 
-The browser keeps the stations, the interval and the language in cookies for 400 days and
-renews them at every start.
+Der Browser speichert Stationen, Webcam-Wechsel und Sprache 400 Tage lang in Cookies und erneuert sie
+bei jedem Start.
 
-## Configuration
+## Konfiguration
 
-All settings are in `.env`; [`.env.example`](.env.example) explains each one. After a
-change: `docker compose up -d`.
+Alle Einstellungen stehen in `.env`. [`.env.example`](.env.example) erklärt jede einzelne. Nach einer
+Änderung `docker compose up -d` ausführen. Nach einer Änderung von Port oder Adresse zusätzlich
+`./setup.sh kiosk` ausführen, falls Bildschirme am Gerät eingerichtet sind.
 
-| Variable | Default | Meaning |
+| Variable | Vorgabe | Bedeutung |
 |---|---|---|
-| `BRD_VERSION` | set by `setup.sh` | installed release |
-| `BRD_PORT` | `8020` | published port |
-| `BRD_BIND` | `127.0.0.1` | published address; `0.0.0.0` exposes the app directly |
+| `BRD_VERSION` | setzt `setup.sh` | installiertes Release |
+| `BRD_PORT` | `8020` | veröffentlichter Port |
+| `BRD_BIND` | `127.0.0.1` | veröffentlichte Adresse; `0.0.0.0` öffnet die App für das Netz |
+| `BRD_FETCH_BULLETIN` | `on` | Lagebericht: Abruf stündlich, öfter, sobald der nächste fällig ist |
+| `BRD_FETCH_STATIONS` | `on` | Stationswerte: Abruf alle 10 Minuten |
+| `BRD_FETCH_WEBCAMS` | `on` | Webcam-Bilder: Abruf alle 10 Minuten |
 
-## Operation
+## Betrieb
 
-### Commands
+### Befehle
 
 ```sh
-./setup.sh status          # containers, health, installed and latest version
-./setup.sh update [X.Y.Z]  # update to the latest or a given release
-./setup.sh rollback        # previous version and the data from before the last update
-./setup.sh backup          # backup of data/, .env and compose.yaml into backups/
+./setup.sh status          # Container, Zustand, installierte und neueste Version
+./setup.sh update [X.Y.Z]  # Update auf das neueste oder ein bestimmtes Release
+./setup.sh rollback        # vorherige Version mit den Daten von vor dem letzten Update
+./setup.sh backup          # Backup von data/, .env und compose.yaml in backups/
 ./setup.sh help
 ```
 
-Without the script:
+Ohne das Skript:
 
 ```sh
 # in .env: BRD_VERSION=X.Y.Z
 docker compose pull && docker compose up -d
 ```
 
-Local changes to the compose setup go into `compose.override.yaml`; updates never touch it.
+Eigene Änderungen am Compose-Aufbau gehören in `compose.override.yaml`. Updates ändern diese Datei nie.
 
-### Reverse proxy and TLS
+### Bildschirme am Gerät
 
-Run the app behind a reverse proxy with a certificate. Example for **Caddy**:
+Unter Raspberry Pi OS und Debian zeigt die App das Dashboard auf jedem angeschlossenen Bildschirm, beim
+Raspberry Pi 4 und 5 an beiden HDMI-Ports. `setup.sh` bietet das bei der Installation an. Später:
+
+```sh
+./setup.sh kiosk            # einrichten oder erneuern
+./setup.sh kiosk status     # Zustand, Namen der Ausgänge, letzte Meldungen
+./setup.sh kiosk uninstall  # entfernen
+```
+
+- Raspberry Pi OS Lite (64-Bit) verwenden. Ein Desktop startet nach der Einrichtung nicht mehr.
+- Empfohlen ist ein Raspberry Pi 4 oder 5 mit mindestens 2 GB Arbeitsspeicher.
+- Drehung, Sprache, Darstellung und Stationen stehen in `/etc/br-dashboard-kiosk.conf`, auch getrennt
+  pro Bildschirm. Beispiel für einen Bildschirm im Hochformat: `BRD_KIOSK_ROTATE_HDMI_A_2=90`. Nach
+  einer Änderung `sudo systemctl restart br-dashboard-kiosk` ausführen.
+- Browser, Anzeige und Gerät starten nach einer Störung von selbst neu
+  ([ADR 0012](docs/adr/0012-display-on-the-device.md)).
+
+### Reverse Proxy und TLS
+
+Die App hinter einem Reverse Proxy mit Zertifikat betreiben. Beispiel für **Caddy**:
 
 ```
 br-dashboard.example.org {
@@ -92,37 +119,67 @@ br-dashboard.example.org {
 }
 ```
 
-### Backup and restore
+### Backup und Wiederherstellung
 
-`./setup.sh backup` writes `backups/<app>-<timestamp>.tar.gz` with `data/`, `.env` and
-`compose.yaml`. Copy it to another system as well. Restore on a new server: install, stop
-with `docker compose down`, unpack the archive in the installation folder, start with
-`docker compose up -d`.
+`./setup.sh backup` schreibt `backups/br-dashboard-<zeitstempel>.tar.gz` mit `data/`, `.env` und
+`compose.yaml`. Das Archiv zusätzlich auf ein anderes System kopieren. Wiederherstellung auf einem neuen
+Server:
 
-### Troubleshooting
+1. Die App installieren.
+2. Die App mit `docker compose down` stoppen.
+3. Das Archiv im Installationsordner entpacken.
+4. Die App mit `docker compose up -d` starten.
+
+### Fehlersuche
 
 ```sh
 docker compose ps
 docker compose logs --tail 100 app
+docker compose logs --tail 100 fetcher   # welche Quelle ausfällt und warum
+journalctl -t br-dashboard-kiosk         # Bildschirme am Gerät
 ```
 
-## Development
+Die Seite braucht die richtige Uhrzeit, um veraltete Daten zu erkennen. Sind alle Daten veraltet, die
+Uhr des Anzeigegeräts prüfen.
 
-Instructions for development and for coding agents are in [AGENTS.md](AGENTS.md),
-decisions with their reasons in [docs/adr/](docs/adr/README.md).
+## Privater Betrieb und Nutzungsrechte
+
+BR Dashboard ist für den privaten Betrieb gedacht, zum Beispiel auf einem Infoscreen zu Hause. Es ist
+nicht für öffentliche Anzeigen, öffentliche Websites oder den gewerblichen Einsatz gedacht.
+
+Die Lizenz dieses Projekts gilt nur für die Software. Die Daten und Bilder gehören ihren Anbietern. Sie
+sind nicht Teil dieses Projekts, die App ruft sie erst im Betrieb ab. **Der Betreiber ist dafür
+verantwortlich, die Nutzungsrechte einzuhalten:**
+
+- Die Bedingungen der Quellen lesen.
+- Wo nötig, eine Erlaubnis einholen.
+- Quellen ausschalten, die nicht genutzt werden dürfen (`BRD_FETCH_…=off`).
+
+| Quelle | Anbieter | Bekannte Bedingungen |
+|---|---|---|
+| Lagebericht | Lawinenwarndienst Niederösterreich | CC BY 4.0, Quelle nennen |
+| Stationswerte | Stationsbetreiber, über lawinen.at | nicht bekannt |
+| Webcams Gemeindealpe | Gemeindealpe / NÖVOG | keine Lizenz bekannt |
+| Webcam Hüttenkogel | Feratel, über wetter.com | keine Lizenz bekannt |
+
+Dieses Projekt steht in keiner Verbindung zu den Anbietern. Maßgeblich ist der Lagebericht auf der
+offiziellen Website des Warndienstes. Entscheidungen über eine Tour nie allein auf diese Anzeige stützen.
+
+## Entwicklung
+
+Anweisungen für Entwicklung und Coding-Agenten stehen in [AGENTS.md](AGENTS.md) (Englisch), die
+Entscheidungen mit ihren Gründen in [docs/adr/](docs/adr/README.md).
 
 ```sh
 git clone https://github.com/reschcloud/br-dashboard.git
 cd br-dashboard
 sed 's/^BRD_VERSION=.*/BRD_VERSION=dev/' .env.example > .env
-python3 scripts/snapshot.py      # fetch the data into data/; repeat for new data
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 ```
 
-Then open <http://127.0.0.1:8020>.
+Danach <http://127.0.0.1:8020> öffnen.
 
-## License
+## Lizenz
 
-BR Dashboard is licensed under the [European Union Public Licence 1.2](LICENSE)
-(EUPL-1.2). Third-party components and their licenses are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+BR Dashboard steht unter der [European Union Public Licence 1.2](LICENSE) (EUPL-1.2). Komponenten
+Dritter und ihre Lizenzen stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

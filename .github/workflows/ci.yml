@@ -14,25 +14,37 @@ jobs:
     name: Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Set up the toolchain and run the same commands as AGENTS.md "verify".
       - name: Tests
         run: |
           python3 -m unittest discover -s tests -t .
-          pipx run ruff check scripts tests
+          pipx run ruff==0.17.8 check backend kiosk scripts tests
+
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build, start both services, wait until they are healthy
+        run: |
+          sed 's/^BRD_VERSION=.*/BRD_VERSION=dev/; s/^\(BRD_FETCH_.*\)=on/\1=off/' .env.example > .env
+          docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:8020/data/snapshot.json
+          curl -fsSI http://127.0.0.1:8020/ | grep -i content-security-policy
 
   licensing:
     name: REUSE / licensing
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: fsfe/reuse-action@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: fsfe/reuse-action@bb774aa972c2a89ff34781233d275075cbddf542 # v5.0.0
 
   shell:
     name: Shell scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
         run: |
           files=$(git ls-files '*.sh')
@@ -42,10 +54,10 @@ jobs:
     name: Secret scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # scan the whole history, not only the last commit
       # gitleaks CLI instead of gitleaks-action: the action needs a paid license for
       # organization repositories. False positives go into .gitleaksignore.
       - name: gitleaks
-        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest git --redact -v /repo
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git --redact -v /repo

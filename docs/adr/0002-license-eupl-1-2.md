@@ -1,29 +1,29 @@
-# 0002 – License under EUPL-1.2
+# 0002 – Lizenz EUPL-1.2
 
-- Status: accepted
-- Date: 2026-12-25
+- Status: angenommen
+- Datum: 2026-12-25
 
-## Context
+## Kontext
 
-All reschcloud apps use one license so that code can move between them. The license
-should be copyleft (changes to the app stay open, also for network use), legally valid in
-all EU languages and compatible with common open source licenses.
+Alle reschcloud-Apps nutzen dieselbe Lizenz, damit Code zwischen ihnen wandern kann. Die Lizenz
+soll Copyleft haben (Änderungen bleiben offen, auch bei Nutzung über ein Netz), in allen
+EU-Sprachen rechtsgültig sein und zu verbreiteten Open-Source-Lizenzen passen.
 
-## Decision
+## Entscheidung
 
-- BR Dashboard is licensed under the EUPL-1.2.
-- `LICENSE` and `LICENSES/EUPL-1.2.txt` contain the full text. Source files carry SPDX
-  headers; `REUSE.toml` covers files without one; CI runs `reuse lint`.
-- Shipped third-party code is listed in `THIRD_PARTY_NOTICES.md`; its license texts are
-  part of every release artifact.
+- BR Dashboard steht unter der EUPL-1.2.
+- `LICENSE` und `LICENSES/EUPL-1.2.txt` enthalten den vollen Text. Quelldateien tragen
+  SPDX-Kopfzeilen. `REUSE.toml` deckt Dateien ohne Kopfzeile ab. Die CI führt `reuse lint` aus.
+- Mitgelieferter fremder Code steht in `THIRD_PARTY_NOTICES.md`. Seine Lizenztexte sind Teil jedes
+  Release-Artefakts.
 
-## Consequences
+## Folgen
 
-New dependencies must be compatible with the EUPL-1.2 (permissive licenses, LGPL, MPL and
-the licenses in the EUPL appendix are). GPL-only code cannot be vendored.
+Neue Abhängigkeiten müssen zur EUPL-1.2 passen. Das gilt für freizügige Lizenzen, LGPL, MPL und die
+Lizenzen im Anhang der EUPL. Reiner GPL-Code kann nicht übernommen werden.
 
-## Alternatives considered
+## Verworfene Alternativen
 
-- **AGPL-3.0** – similar copyleft, but one license text in English only, and the apps would
-  differ from the rest of the organization.
-- **MIT** – no copyleft.
+- **AGPL-3.0** – ähnliches Copyleft, aber nur ein englischer Lizenztext, und die Apps würden vom Rest
+  der Organisation abweichen.
+- **MIT** – kein Copyleft.

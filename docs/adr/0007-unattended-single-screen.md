@@ -1,27 +1,32 @@
-# 0007 – Unattended operation on one screen, current state only
+# 0007 – Unbeaufsichtigter Betrieb auf einem Bildschirm, nur der aktuelle Stand
 
-- Status: accepted
-- Date: 2026-12-25
+- Status: angenommen
+- Datum: 2026-12-25
 
-## Context
+## Kontext
 
-The dashboard runs on a display without a keyboard or mouse. Nobody scrolls, opens details or
-notices quietly that the data has stopped.
+Das Dashboard läuft auf einem Bildschirm ohne Tastatur und Maus. Niemand scrollt, öffnet Details oder
+bemerkt, dass die Daten still stehen geblieben sind.
 
-## Decision
+## Entscheidung
 
-- From 1500 × 850 px the page fits the screen without scrolling. Smaller windows scroll.
-- The page shows the current state only: no history, no forecast charts.
-- The bulletin text is always open and shrinks to fit. Webcams change by themselves.
-- Data older than the limit (bulletin 24 h, stations 2 h) gets a red banner, tag or frame.
-- The page tries again when the server is not there, and reloads when `version.json` changes.
-- Settings are made once and stay in cookies; an open settings dialog closes after a minute.
+- Ab 1500 × 850 px passt die Seite ohne Scrollen auf den Bildschirm. Kleinere Fenster scrollen.
+- Die Seite zeigt nur den aktuellen Stand: keinen Verlauf, keine Vorhersagediagramme.
+- Der Text des Lageberichts ist immer offen und wird kleiner, bis er passt. Webcams wechseln von
+  selbst.
+- Daten über der Altersgrenze (Lagebericht 24 h, Stationen 2 h) erhalten ein rotes Band, eine
+  Markierung oder einen Rahmen.
+- Die Seite versucht es erneut, wenn der Server fehlt, und lädt neu, wenn sich `version.json` ändert.
+- Einstellungen werden einmal gemacht und bleiben in Cookies. Ein offener Einstellungsdialog schließt
+  sich nach einer Minute.
 
-## Consequences
+## Folgen
 
-Every new element must fit at 1920 × 1080 and work without a pointer. Browsers limit cookies to
-400 days; the page renews them at every start. A kiosk browser must keep its profile.
+Jedes neue Element muss bei 1920 × 1080 passen und ohne Zeigegerät funktionieren. Browser begrenzen
+Cookies auf 400 Tage, die Seite erneuert sie bei jedem Start. Ein Kiosk-Browser muss sein Profil
+behalten.
 
-## Alternatives considered
+## Verworfene Alternativen
 
-- **Settings on the server** – the same for all displays, but needs the backend. Possible later.
+- **Einstellungen auf dem Server** – gleich für alle Bildschirme, braucht aber das Backend. Später
+  möglich.

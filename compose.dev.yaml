@@ -11,3 +11,7 @@ services:
       context: .
       args:
         VERSION: dev
+  fetcher:
+    image: br-dashboard:dev   # built by "app"
+    pull_policy: never
+    depends_on: [app]

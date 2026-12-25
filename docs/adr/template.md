@@ -1,21 +1,21 @@
-# NNNN – Title in the form of a decision
+# NNNN – Titel in Form einer Entscheidung
 
-- Status: proposed
-- Date: YYYY-MM-DD
+- Status: vorgeschlagen
+- Datum: JJJJ-MM-TT
 
-## Context
+## Kontext
 
-What situation or problem forces a decision? Which constraints apply? Facts, not the
-solution.
+Welche Situation oder welches Problem erzwingt eine Entscheidung? Welche Randbedingungen gelten?
+Fakten, nicht die Lösung.
 
-## Decision
+## Entscheidung
 
-What we do, stated so that someone can check whether the code follows it.
+Was gilt, so formuliert, dass man den Code daran prüfen kann.
 
-## Consequences
+## Folgen
 
-What becomes easier, what becomes harder, what we must watch from now on.
+Was wird leichter, was schwerer, worauf ist ab jetzt zu achten?
 
-## Alternatives considered
+## Verworfene Alternativen
 
-- **Alternative** – why not.
+- **Alternative** – warum nicht.

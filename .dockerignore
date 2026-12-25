@@ -1,6 +1,9 @@
 *
 !docker
 !web
+!backend/*.py
+!kiosk/*
+kiosk/__pycache__
 !LICENSE
 !LICENSES
 !THIRD_PARTY_NOTICES.md

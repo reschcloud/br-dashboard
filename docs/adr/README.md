@@ -1,18 +1,21 @@
-# Architecture decision records
+# Architekturentscheidungen (ADR)
 
-Decisions behind BR Dashboard with their reasons. Format and rules: see
-[template.md](template.md) and AGENTS.md ("Architecture decisions"). Accepted ADRs are not
-rewritten; a changed decision gets a new ADR that supersedes the old one.
+Die Entscheidungen hinter BR Dashboard mit ihren Gründen. Format und Regeln stehen in
+[template.md](template.md) und in AGENTS.md („Architecture decisions“). Angenommene ADRs werden
+nicht umgeschrieben. Eine geänderte Entscheidung erhält ein neues ADR, das das alte ersetzt.
 
-| ADR | Decision | Status |
+| ADR | Entscheidung | Status |
 |---|---|---|
-| [0001](0001-record-architecture-decisions.md) | Record architecture decisions as ADRs | accepted |
-| [0002](0002-license-eupl-1-2.md) | License under EUPL-1.2 | accepted |
-| [0003](0003-install-and-update.md) | Install and update with the shared setup.sh contract | accepted |
-| [0004](0004-update-check.md) | Detect new releases and inform the user | accepted |
-| [0005](0005-design-principles.md) | Follow the shared design principles | accepted |
-| [0006](0006-static-page-reads-snapshot-files.md) | A static page reads snapshot files from `data/` | accepted |
-| [0007](0007-unattended-single-screen.md) | Unattended operation on one screen, current state only | accepted |
-| [0008](0008-long-bulletins-scroll.md) | Long bulletins scroll by themselves | accepted |
-| [0009](0009-fixed-16-9-page.md) | The page has a fixed 16:9 or 9:16 format on the wall display | accepted |
-| [0010](0010-never-show-old-data.md) | **Never show old data, only a warning** | accepted |
+| [0001](0001-record-architecture-decisions.md) | Architekturentscheidungen als ADR festhalten | angenommen |
+| [0002](0002-license-eupl-1-2.md) | Lizenz EUPL-1.2 | angenommen |
+| [0003](0003-install-and-update.md) | Installation und Update nach dem gemeinsamen setup.sh-Vertrag | angenommen |
+| [0004](0004-update-check.md) | Neue Releases erkennen und melden | angenommen |
+| [0005](0005-design-principles.md) | Gemeinsame Gestaltungsgrundsätze | angenommen |
+| [0006](0006-static-page-reads-snapshot-files.md) | Eine statische Seite liest Dateien aus `data/` | angenommen, ergänzt durch 0011 |
+| [0007](0007-unattended-single-screen.md) | Unbeaufsichtigter Betrieb auf einem Bildschirm, nur der aktuelle Stand | angenommen |
+| [0008](0008-long-bulletins-scroll.md) | Lange Lageberichte laufen von selbst durch | angenommen |
+| [0009](0009-fixed-16-9-page.md) | Festes Seitenformat 16:9 oder 9:16 auf dem Wandbildschirm | angenommen |
+| [0010](0010-never-show-old-data.md) | **Nie veraltete Daten zeigen, nur eine Warnung** | angenommen |
+| [0011](0011-fetcher-container.md) | Ein zweiter Container aus demselben Image holt die Daten | angenommen |
+| [0012](0012-display-on-the-device.md) | Das Gerät zeigt das Dashboard auf jedem angeschlossenen Bildschirm | angenommen |
+| [0013](0013-documentation-in-german.md) | Dokumentation auf Deutsch | angenommen |

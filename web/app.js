@@ -9,6 +9,11 @@ const RELOAD_MS = 60_000;
 const OLD_BULLETIN_H = 24;
 const OLD_STATION_H = 2;
 const OLD_CAM_H = 2;
+// A time in the future means a wrong clock, here or at the source: the age is not known, so the
+// data counts as old. The bulletin may carry the time of its planned publication.
+const AHEAD_H = 0.25;
+const AHEAD_BULLETIN_H = 3;
+const SNOW_ROWS = 10; // the table of the stations has them all
 const DEFAULT_STATIONS = ["OTSC1", "MARI1", "WAAW2"]; // one per tile
 const INTERVALS = [5, 10, 20, 30, 60]; // seconds per webcam
 const SCROLL_PX_S = 6; // long bulletin text: slow enough to read along
@@ -34,11 +39,16 @@ const store = {
   },
 };
 
-const savedStations = store.get("stations")?.split(",") ?? [];
-const savedInterval = Number(store.get("interval"));
+/** Kiosk mode (kiosk/): always the wall layout, a sign of life in the title, defaults from the address. */
+const params = new URLSearchParams(location.search);
+const kiosk = params.has("kiosk");
+const setting = (key) => store.get(key) ?? params.get(key);
+
+const savedStations = setting("stations")?.split(",") ?? [];
+const savedInterval = Number(setting("interval"));
 const state = {
   version: "",
-  lang: ["de", "en"].find((l) => l === store.get("lang")) ?? (navigator.language.startsWith("de") ? "de" : "en"),
+  lang: ["de", "en"].find((l) => l === setting("lang")) ?? (navigator.language.startsWith("de") ? "de" : "en"),
   stations: DEFAULT_STATIONS.map((id, i) => savedStations[i] || id),
   interval: INTERVALS.includes(savedInterval) ? savedInterval : 10,
   cam: null, // ID of the webcam on display
@@ -80,7 +90,8 @@ function badge(kind, name, text) {
   return [icon(name, kind), h("span", { class: kind === "warn" || kind === "err" ? `${kind}-text` : "" }, text)];
 }
 
-const date = (options) => (d) => new Intl.DateTimeFormat(state.lang, options).format(new Date(d));
+// Always the time of the region: a new Raspberry Pi has the time zone of London.
+const date = (options) => (d) => new Intl.DateTimeFormat(state.lang, { timeZone: "Europe/Vienna", ...options }).format(new Date(d));
 const clock = (d) => date({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" })(d);
 const fmt = {
   number: (v, digits = 0) => new Intl.NumberFormat(state.lang, {
@@ -91,15 +102,16 @@ const fmt = {
   moment: (d) => `${date({ weekday: "short", day: "numeric", month: "numeric" })(d)} ${clock(d)}`,
 };
 const value = (v, unit = "", digits = 0) => (v === null || v === undefined ? "–" : `${fmt.number(v, digits)}${unit}`);
-const today = (d) => new Date(d).toDateString() === new Date().toDateString();
+const dayKey = date({ year: "numeric", month: "numeric", day: "numeric" });
+const today = (d) => dayKey(d) === dayKey(Date.now());
 const when = (d) => (d ? (today(d) ? clock(d) : fmt.moment(d)) : "–");
 const compass = (deg) => DIRS[Math.round(deg / 45) % 8];
 
 function band({ from, to }) {
-  const treeline = (m) => (Number.isNaN(Number(m)) ? m : fmt.number(Number(m)));
-  if (from && to) return t("between", { a: treeline(from), b: treeline(to) });
-  if (from) return t("above", { m: treeline(from) });
-  if (to) return t("below", { m: treeline(to) });
+  const height = (m) => (Number.isNaN(Number(m)) ? t("treeline") : `${fmt.number(Number(m))} m`);
+  if (from && to) return t("between", { a: height(from), b: height(to) });
+  if (from) return t("above", { m: height(from) });
+  if (to) return t("below", { m: height(to) });
   return t("allElevations");
 }
 
@@ -108,8 +120,11 @@ function section(card, source) {
   const body = $(".body", card);
   const part = state.snapshot?.[source];
   body.replaceChildren();
+  card.classList.remove("old");
   if (!part?.data) {
-    body.append(h("p", { class: "muted" }, t(state.snapshot || state.unreachable ? "noData" : "loading")));
+    const first = state.snapshot && !state.snapshot.generated;
+    const note = part?.off ? "sourceOff" : first ? "firstFetch" : state.snapshot || state.unreachable ? "noData" : "loading";
+    body.append(h("p", { class: "muted" }, t(note)));
     return null;
   }
   return { body, data: part.data, time: part.time };
@@ -120,27 +135,29 @@ const stations = () => state.snapshot?.stations?.data ?? [];
 const tileStation = (i) => stations().find((s) => s.id === state.stations[i])
   ?? stations().find((s) => s.id === DEFAULT_STATIONS[i]) ?? stations()[0];
 const hoursOld = (time) => (Date.now() - new Date(time)) / 36e5;
-const tooOld = (time, limit) => !time || hoursOld(time) > limit;
+const tooOld = (time, limit, ahead = AHEAD_H) => !(time && hoursOld(time) >= -ahead && hoursOld(time) <= limit);
+const oldBulletin = (b) => tooOld(b.published, OLD_BULLETIN_H, AHEAD_BULLETIN_H);
 const stale = (s) => tooOld(s.time, OLD_STATION_H);
 
 /** An old station stays in the tables with its name and the warning, but without values. */
 const withoutValues = (s) => ({ ...s, temp: null, wind: null, gust: null, snow: null, new24: null, new72: null });
 
 function age(time) {
-  if (!time) return t("noTime");
   const hours = Math.floor(hoursOld(time));
+  if (!time || Number.isNaN(hours)) return t("noTime");
+  if (hours < 0) return t("wrongClock");
   return hours < 48 ? t("ageHours", { n: hours }) : t("ageDays", { n: Math.floor(hours / 24) });
 }
 
 /** Red banner in place of old data: nobody may take it for current data (ADR 0010). */
 function alarm(time) {
   return h("p", { class: "alarm" }, icon("clock-alert-outline"),
-    h("strong", {}, t("state.old")), h("span", {}, time ? `${age(time)} · ${when(time)}` : age(time)));
+    h("strong", {}, t("state.old")), h("span", {}, hoursOld(time) ? `${age(time)} · ${when(time)}` : age(time)));
 }
 /** Short form for table rows, so that the name stays readable. */
 const alarmTag = (s) => {
-  const hours = s.time ? Math.floor(hoursOld(s.time)) : null;
-  const short = hours === null ? "?" : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
+  const hours = s.time ? Math.floor(hoursOld(s.time)) : NaN;
+  const short = !(hours >= 0) ? "?" : hours < 48 ? t("hours", { n: hours }) : t("days", { n: Math.floor(hours / 24) });
   return h("span", { class: "alarm tag", title: `${t("state.old")}: ${age(s.time)}` }, icon("clock-alert-outline"), short);
 };
 
@@ -149,15 +166,15 @@ const alarmTag = (s) => {
 function drawState() {
   const box = $("#state");
   const s = state.snapshot;
-  if (!s) {
-    box.replaceChildren(...(state.unreachable ? badge("err", "database-off-outline", t("state.error")) : []));
+  if (!s?.generated) {
+    box.replaceChildren(...(s || state.unreachable ? badge("err", "database-off-outline", t("state.error")) : []));
     return;
   }
   const parts = ["bulletin", "stations", "webcams"].map((k) => s[k]);
   const old = tooOld(s.generated, OLD_STATION_H);
   const time = ` · ${when(s.generated)}`;
   if (old || state.unreachable) box.replaceChildren(old ? alarm(s.generated) : h("span", { class: "badge" }, badge("warn", "clock-alert-outline", t("state.unreachable") + time)));
-  else if (tooOld(s.bulletin?.data?.de.published, OLD_BULLETIN_H) || stations().some(stale)
+  else if ((s.bulletin?.data && oldBulletin(s.bulletin.data.de)) || stations().some(stale)
     || liveCams().some(oldCam)) {
     box.replaceChildren(...badge("warn", "clock-alert-outline", t("state.someOld") + time));
   } else if (parts.some((p) => !p?.ok)) box.replaceChildren(...badge("warn", "alert", t("state.partial") + time));
@@ -165,11 +182,13 @@ function drawState() {
 }
 
 function mountain(ratings) {
-  const upper = ratings.find((r) => r.from) ?? ratings[0];
-  const lower = ratings.find((r) => r.to) ?? ratings[0];
+  // The highest level of the day in each half.
+  const highest = (list) => Math.max(0, ...list.map((r) => r.level ?? 0));
+  const upper = highest(ratings.filter((r) => r.from || !r.to));
+  const lower = highest(ratings.filter((r) => r.to || !r.from));
   return svg("svg", { viewBox: "0 0 100 76", class: "mountain", "aria-hidden": "true" },
-    svg("path", { d: "M50 2 73 37H27Z", class: `dl${upper?.level ?? 0}` }),
-    svg("path", { d: "M25.7 39H74.3L98 75H2Z", class: `dl${lower?.level ?? 0}` }));
+    svg("path", { d: "M50 2 73 37H27Z", class: `dl${upper}` }),
+    svg("path", { d: "M25.7 39H74.3L98 75H2Z", class: `dl${lower}` }));
 }
 
 function rose(aspects) {
@@ -196,7 +215,7 @@ function drawBulletin() {
   const level = (n) => (n ? t(`level.${n}`) : t("level.none"));
   const trend = { increasing: "trending-up", decreasing: "trending-down", steady: "trending-neutral" }[b.tendency.type];
 
-  const old = tooOld(b.published, OLD_BULLETIN_H);
+  const old = oldBulletin(b);
   $("#bulletin").classList.toggle("old", old);
   if (old) {
     s.body.append(alarm(b.published));
@@ -269,6 +288,7 @@ function drawTile(card, i) {
   if (!s) return;
   const st = tileStation(i);
   select.value = st.id;
+  select.setAttribute("aria-label", `${t("station")} ${i + 1}`);
   card.classList.toggle("old", stale(st));
   if (stale(st)) {
     s.body.append(alarm(st.time));
@@ -307,7 +327,7 @@ function drawSnow() {
   const s = section($("#snow"), "stations");
   if (!s) return;
   const list = s.data.filter((x) => x.snow !== null).map((x) => (stale(x) ? withoutValues(x) : x))
-    .sort((a, b) => (b.snow ?? -1) - (a.snow ?? -1));
+    .sort((a, b) => (b.snow ?? -1) - (a.snow ?? -1)).slice(0, SNOW_ROWS);
   const max = Math.max(50, ...list.map((x) => x.snow ?? 0));
   s.body.append(h("table", { class: "bars" },
     h("thead", {}, h("tr", {},
@@ -366,10 +386,11 @@ function rotate() {
       if (!oldCam(next)) {
         const image = new Image();
         image.src = camSrc(next);
-        await image.decode().catch(() => {}); // loaded before it is shown
+        const limit = new Promise((resolve) => { setTimeout(resolve, 15_000); });
+        await Promise.race([image.decode().catch(() => {}), limit]); // loaded before it is shown
       }
       state.cam = next.id;
-      drawWebcam();
+      safely(drawWebcam, "#webcam");
     }
     rotate();
   }, state.interval * 1000);
@@ -408,8 +429,11 @@ function drawSettings() {
   });
   $("#sources").replaceChildren(h("ul", { class: "plain" }, ["bulletin", "stations", "webcams"].map((k) => {
     const part = state.snapshot?.[k];
-    return h("li", { class: "row" }, h("span", {}, t(`source.${k}`)),
-      h("span", { class: "badge" }, part?.ok ? badge("ok", "check-circle", when(part.time)) : badge("err", "alert", t("failed"))));
+    const old = k === "bulletin" ? tooOld(part?.time, OLD_BULLETIN_H, AHEAD_BULLETIN_H) : tooOld(part?.time, OLD_STATION_H);
+    const status = part?.off ? t("off") : !part?.ok ? badge("err", "alert", t("failed"))
+      : old ? badge("warn", "clock-alert-outline", `${t("state.old")} · ${when(part.time)}`)
+        : badge("ok", "check-circle", `${t("state.ok")} · ${when(part.time)}`);
+    return h("li", { class: "row" }, h("span", {}, t(`source.${k}`)), h("span", { class: "badge" }, status));
   })));
 }
 
@@ -421,6 +445,16 @@ function segment(selector, options, current, pick) {
   if (focused) $('[aria-pressed="true"]', box)?.focus();
 }
 
+/** An error in one card must not stop the others, and must not leave old values (ADR 0010). */
+function safely(drawing, selector) {
+  try {
+    drawing();
+  } catch (error) {
+    console.error(error);
+    for (const body of $$(`${selector} .body`)) body.replaceChildren(h("p", { class: "muted" }, t("noData")));
+  }
+}
+
 function draw() {
   document.documentElement.lang = state.lang;
   for (const node of $$("[data-t]")) node.textContent = t(node.dataset.t);
@@ -430,21 +464,20 @@ function draw() {
   }
   $("#credits").textContent = t("credits");
   $("#version").textContent = state.version ? t("version", { v: state.version }) : "";
-  drawState();
-  drawBulletin();
-  drawTiles();
-  drawSnow();
-  drawWebcam();
-  drawStations();
-  drawSettings();
-  scrollReport();
-  if (state.unreachable && !state.snapshot) $("#bulletin .body").replaceChildren(h("p", {}, t("noSnapshot")));
+  safely(drawState, "#state");
+  safely(drawBulletin, "#bulletin");
+  safely(drawTiles, ".tile");
+  safely(drawSnow, "#snow");
+  safely(drawWebcam, "#webcam");
+  safely(drawStations, "#stations");
+  safely(drawSettings, "#settings");
+  safely(scrollReport, "#bulletin");
 }
 
 /* ---------------------------------------------------------------- Loading */
 
 async function getJson(url) {
-  const r = await fetch(url, { cache: "no-cache" });
+  const r = await fetch(url, { cache: "no-cache", signal: AbortSignal.timeout(20_000) });
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r.json();
 }
@@ -469,6 +502,7 @@ async function refresh() {
   }
   // Also without new data: the age of the values has changed.
   draw();
+  if (kiosk) document.title = `BR Dashboard · ${clock(Date.now())}`; // kiosk/kiosk.py watches it
 }
 
 for (const node of $$("[data-icon]")) node.append(icon(node.dataset.icon));
@@ -495,18 +529,21 @@ async function start() {
     setTimeout(start, 5000);
     return;
   }
-  await refresh();
   setInterval(refresh, RELOAD_MS);
   rotate();
+  await refresh();
 }
 
 /** Wall display: the page is always 1920 × 1080 or 1080 × 1920, scaled to the window (ADR 0009). */
-const landscape = matchMedia("(min-width: 1500px) and (min-height: 850px) and (orientation: landscape)"); // as in style.css
+const landscape = matchMedia("(min-width: 1500px) and (min-height: 850px) and (orientation: landscape)");
 const portrait = matchMedia("(min-width: 850px) and (min-height: 1500px) and (orientation: portrait)");
 function fitPage() {
-  const [width, height] = portrait.matches ? [1080, 1920] : [1920, 1080];
-  document.body.style.zoom = landscape.matches || portrait.matches
-    ? Math.min(innerWidth / width, innerHeight / height) : "";
+  const upright = kiosk ? innerHeight > innerWidth : portrait.matches;
+  const wall = kiosk || upright || landscape.matches;
+  const [width, height] = upright ? [1080, 1920] : [1920, 1080];
+  if (wall) document.documentElement.dataset.wall = upright ? "portrait" : "landscape";
+  else delete document.documentElement.dataset.wall;
+  document.body.style.zoom = wall ? Math.min(innerWidth / width, innerHeight / height) : "";
   scrollReport();
 }
 window.addEventListener("resize", fitPage);

@@ -13,6 +13,7 @@
 #   ./setup.sh status          containers, health, installed and latest version
 #   ./setup.sh backup          backup of the data, .env and compose.yaml into backups/
 #   ./setup.sh uninstall       stop and remove the app; asks before deleting data
+#   ./setup.sh kiosk [status|uninstall]  dashboard on the screens of this device
 #   ./setup.sh help
 #   --yes                      answer every question with its default (cron, automation)
 #   --no-start                 install: create .env and folders, but do not start yet
@@ -40,10 +41,16 @@ FALLBACK_VERSION=""      # only if GitHub cannot be asked (rate limit); scripts/
 # Hooks: override in this section if the app needs more than the defaults. They run in the
 # installation folder and may use the helpers below (info, ask, confirm, env_get, env_set, …).
 hook_before_install() {      # install, before anything is written: e.g. check for leftovers
-  :
+  # A Raspberry Pi can run a 32-bit system on a 64-bit kernel: ask Docker, not uname.
+  arch=$($ENGINE version -f '{{.Server.Arch}}' 2>/dev/null) || arch=""
+  case "$arch" in
+    arm|386) die "$APP_NAME needs a 64-bit system (this one: $arch). Raspberry Pi 3 or newer: install the 64-bit Raspberry Pi OS." ;;
+  esac
 }
 hook_configure_env() {       # install, after .env was created: ask for settings, more secrets
-  :
+  if confirm "Open the dashboard for other devices in the network? No: only this device can show it." n; then
+    env_set BRD_BIND 0.0.0.0
+  fi
 }
 hook_validate_env() {        # install/update/rollback: check or repair .env before starting the app
   :
@@ -52,10 +59,63 @@ hook_before_first_start() {  # install, right before the first start
   :
 }
 hook_after_install() {       # install, after the first healthy start: e.g. create the first admin
-  :
+  info "Fetching the first data …"
+  waited=0
+  while ! grep -q '"generated": "' data/snapshot.json 2>/dev/null; do
+    if [ "$waited" -ge 90 ]; then
+      warn "No data yet – the app tries again by itself. Logs: $COMPOSE logs fetcher"
+      break
+    fi
+    sleep 3; waited=$((waited + 3))
+  done
+  # only where screens can be connected; the default is yes on a Raspberry Pi
+  if ls /sys/class/drm/card*-* >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    default=n
+    ! grep -qi "raspberry pi" /proc/device-tree/model 2>/dev/null || default=y
+    if confirm "Show the dashboard on all screens connected to this device? A desktop no longer starts." "$default"; then
+      kiosk_ask
+      kiosk install || true
+    fi
+  fi
 }
-hook_after_update() {        # update, after the app is healthy again
-  :
+hook_after_update() {        # update and rollback, after the app is healthy again
+  [ ! -d "$KIOSK_LIB" ] || kiosk install || true
+}
+hook_before_uninstall() {    # uninstall, while the app still exists
+  [ -d "$KIOSK_LIB" ] || return 0
+  ! confirm "Remove the dashboard from the screens of this device and its settings?" y || kiosk uninstall
+}
+KIOSK_LIB=/usr/local/lib/br-dashboard-kiosk
+KIOSK_ACTION=install
+kiosk() {                    # kiosk install|status|uninstall: the display part (kiosk/, ADR 0012)
+  need_root "the display part"
+  if [ "$1" != install ]; then
+    [ -d "$KIOSK_LIB" ] || { info "The display part is not installed."; return 0; }
+    $AS_ROOT sh "$KIOSK_LIB/kiosk.sh" "$1"
+    return
+  fi
+  port=$(env_get BRD_PORT); bind=$(env_get BRD_BIND)
+  case "$bind" in ""|0.0.0.0) bind=127.0.0.1 ;; esac
+  dir=$(mktemp -d)
+  # the files come from the image: always the same version as the app
+  if $COMPOSE cp "$SERVICE:/opt/br-dashboard/kiosk/." "$dir" >/dev/null 2>&1 \
+    && $AS_ROOT env "KIOSK_URL=http://$bind:${port:-$DEFAULT_PORT}" "KIOSK_LANG=${KIOSK_LANG:-}" \
+      "KIOSK_ROTATE=${KIOSK_ROTATE:-}" sh "$dir/kiosk.sh" install
+  then result=0; else result=1; warn "The display part was not installed. Try again: ./setup.sh kiosk"; fi
+  $AS_ROOT rm -rf "$dir"
+  return "$result"
+}
+kiosk_ask() {                # language and rotation; empty: keep what is set
+  [ ! -f /etc/br-dashboard-kiosk.conf ] || return 0
+  KIOSK_LANG=$(ask "Language of the display, de or en [de]:" de)
+  KIOSK_ROTATE=$(ask "Rotation of the picture in degrees, 0, 90, 180 or 270 [0]:" 0)
+  case "$KIOSK_LANG" in de|en) ;; *) KIOSK_LANG=de ;; esac
+  case "$KIOSK_ROTATE" in 0|90|180|270) ;; *) KIOSK_ROTATE=0 ;; esac
+}
+cmd_kiosk() {                # ./setup.sh kiosk [status|uninstall]
+  [ -f .env ] || die "No installation here (.env missing)."
+  if [ "$KIOSK_ACTION" = install ]; then setup_engine; kiosk_ask; fi
+  kiosk "$KIOSK_ACTION"
 }
 app_url() {                  # address shown to the user
   port=$(env_get "${PREFIX}_PORT"); port="${port:-$DEFAULT_PORT}"
@@ -72,7 +132,9 @@ backup_restore() {           # backup_restore ARCHIVE: back to the state in the 
   tar_restore "$1"
 }
 app_option() {               # app_option "$@": extra command-line options; return 1 if unknown,
-  return 1                   # set EXTRA_SHIFT=1 when the option consumed the next argument
+  [ "$1" = kiosk ] && [ -z "$COMMAND" ] || return 1
+  COMMAND=kiosk              # set EXTRA_SHIFT=1 when the option consumed the next argument
+  case "${2:-}" in install|status|uninstall) KIOSK_ACTION="$2"; EXTRA_SHIFT=1 ;; esac
 }
 # ================================================================ end of app configuration
 
@@ -333,7 +395,10 @@ tar_backup() {  # tar_backup NAME → prints the archive path; stops the contain
   # shellcheck disable=SC2086  # paths is a list
   check_backup_space $paths
   running=$($COMPOSE ps -q 2>/dev/null || true)
-  [ -z "$running" ] || $COMPOSE stop >/dev/null 2>&1
+  if [ -n "$running" ]; then
+    trap '$COMPOSE start >/dev/null 2>&1; exit 1' INT TERM HUP   # never leave the app stopped
+    $COMPOSE stop >/dev/null 2>&1
+  fi
   # shellcheck disable=SC2086  # paths is a list
   if ! with_root_fallback tar czpf "$file" $paths; then
     rm -f "$file"
@@ -343,6 +408,7 @@ tar_backup() {  # tar_backup NAME → prints the archive path; stops the contain
   [ -z "$AS_ROOT" ] || [ -w "$file" ] || $AS_ROOT chown "$(id -u):$(id -g)" "$file"
   chmod 600 "$file"
   [ -z "$running" ] || $COMPOSE start >/dev/null 2>&1
+  trap - INT TERM HUP
   printf '%s' "$file"
 }
 
@@ -547,6 +613,7 @@ cmd_rollback() {
   $COMPOSE pull "$SERVICE"
   $COMPOSE up -d --remove-orphans
   wait_healthy || die "$APP_NAME $previous is not healthy either. Logs: $COMPOSE logs $SERVICE"
+  hook_after_update
   prune_backups
   printf '\n✓ Rolled back to %s: %s\n' "$previous" "$(app_url)"
   offer_remove_old_images "$previous"
@@ -576,6 +643,7 @@ cmd_backup() {
 cmd_uninstall() {
   [ -f .env ] || die "No installation here (.env missing)."
   setup_engine
+  hook_before_uninstall
   if confirm "Make a final backup before uninstalling?" y; then
     file=$(backup_create "before-uninstall")
     prune_backups
@@ -615,5 +683,6 @@ case "$COMMAND" in
   status) cmd_status ;;
   backup) cmd_backup ;;
   uninstall) cmd_uninstall ;;
+  kiosk) cmd_kiosk ;;
   "") cmd_default ;;
 esac

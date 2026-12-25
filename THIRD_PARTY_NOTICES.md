@@ -1,18 +1,19 @@
-# Third-party notices
+# Komponenten Dritter
 
-BR Dashboard itself is licensed under the EUPL-1.2 (see [LICENSE](LICENSE)). It ships the
-following third-party components. Their license texts are in the listed locations and are
-included in every release artifact.
+BR Dashboard selbst steht unter der EUPL-1.2 (siehe [LICENSE](LICENSE)). Es liefert die folgenden
+Komponenten Dritter mit. Ihre Lizenztexte liegen an den genannten Orten und sind Teil jedes
+Release-Artefakts.
 
-| Component | Version | License | License text |
+| Komponente | Version | Lizenz | Lizenztext |
 |---|---|---|---|
-| [Material Design Icons](https://pictogrammers.com/library/mdi/) (Pictogrammers, `@mdi/svg`): SVG path data in `web/icons.js` and `web/favicon.svg` | 7.4.47 | Apache-2.0 | `LICENSES/Apache-2.0.txt` |
+| [Material Design Icons](https://pictogrammers.com/library/mdi/) (Pictogrammers, `@mdi/svg`): SVG-Pfade in `web/icons.js` und `web/favicon.svg` | 7.4.47 | Apache-2.0 | `LICENSES/Apache-2.0.txt` |
 
-The container image is based on `nginxinc/nginx-unprivileged` (nginx, BSD-2-Clause; Alpine
-Linux packages under their own licenses).
+Das Container-Image baut auf `nginxinc/nginx-unprivileged` auf (nginx, BSD-2-Clause; Pakete von Alpine
+Linux unter ihren eigenen Lizenzen) und enthält Python (PSF-2.0) aus Alpine Linux.
 
-The page shows data that is not part of this repository or the image:
+Die Seite zeigt Daten, die weder Teil dieses Repositorys noch des Images sind:
 
-- Avalanche bulletin: avalanche warning service of Lower Austria, CC BY 4.0
-- Station values: the operators named in the page, through lawinen.at
-- Webcam images: Gemeindealpe / NÖVOG; Hüttenkogel: Feratel, through wetter.com. No license for publication is known.
+- Lagebericht: Lawinenwarndienst Niederösterreich, CC BY 4.0
+- Stationswerte: Stationsbetreiber, über lawinen.at. Keine Bedingungen bekannt.
+- Webcam-Bilder: Gemeindealpe / NÖVOG; Hüttenkogel: Feratel, über wetter.com. Keine Lizenz zur
+  Veröffentlichung bekannt.

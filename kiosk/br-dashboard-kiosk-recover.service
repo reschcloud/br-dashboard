@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+[Unit]
+Description=BR Dashboard: restart the device because the screens stay dark
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/local/lib/br-dashboard-kiosk/kiosk.sh recover

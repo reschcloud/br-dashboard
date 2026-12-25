@@ -1,31 +1,32 @@
-# 0003 – Install and update with the shared setup.sh contract
+# 0003 – Installation und Update nach dem gemeinsamen setup.sh-Vertrag
 
-- Status: accepted
-- Date: 2026-12-25
+- Status: angenommen
+- Datum: 2026-12-25
 
-## Context
+## Kontext
 
-Operators run several reschcloud apps. If each app is installed and updated differently,
-they need to look up every step, and mistakes happen during updates (stale images, missing
-`.env` keys, no backup).
+Betreiber nutzen mehrere reschcloud-Apps. Läuft die Installation oder das Update jeder App anders,
+muss man jeden Schritt nachschlagen, und beim Update passieren Fehler (alte Images, fehlende
+`.env`-Schlüssel, kein Backup).
 
-## Decision
+## Entscheidung
 
-BR Dashboard follows the contract in STANDARD.md, section 3:
+BR Dashboard folgt dem Vertrag in STANDARD.md, Abschnitt 3:
 
-- Install with `curl -fsSL https://raw.githubusercontent.com/reschcloud/br-dashboard/main/setup.sh | sh`;
-  then `./setup.sh update | rollback | status | backup` in the installation folder.
-- No git on the server; the image version is pinned as `BRD_VERSION` in `.env`.
-- `compose.yaml` with the service `app`, data under `./data`, healthcheck on `/healthz`.
-- An update shows the upgrade notes of all skipped releases, makes a backup, merges new
-  `.env` keys, renews `setup.sh` and waits for the app to be healthy; rollback restores the
-  previous version with the data from before the update.
-- The app has no secrets and no database. `data/` contains only fetched public data.
-- Until the backend exists (ADR 0006), an installation without a checkout shows no data. The
-  first release therefore waits for the backend.
+- Installation mit
+  `curl -fsSL https://raw.githubusercontent.com/reschcloud/br-dashboard/main/setup.sh | sh`, danach
+  `./setup.sh update | rollback | status | backup` im Installationsordner.
+- Kein Git auf dem Server. Die Version des Images steht fest als `BRD_VERSION` in `.env`.
+- `compose.yaml` mit dem Dienst `app`, Daten unter `./data`, Healthcheck auf `/healthz`.
+- Ein Update zeigt die Hinweise aller übersprungenen Releases, macht ein Backup, ergänzt neue
+  `.env`-Schlüssel, erneuert `setup.sh` und wartet, bis die App gesund ist. Ein Rollback stellt die
+  vorherige Version mit den Daten von vor dem Update wieder her.
+- Die App hat keine Geheimnisse und keine Datenbank. `data/` enthält nur abgerufene öffentliche Daten.
+- Bis das Backend existiert (ADR 0006), zeigt eine Installation ohne Checkout keine Daten. Das erste
+  Release wartet daher auf das Backend.
 
-## Consequences
+## Folgen
 
-`compose.yaml`, `.env.example` and `setup.sh` are part of every release and must work for
-upgrades from older releases. Changes that need action from operators go into the upgrade
-notes.
+`compose.yaml`, `.env.example` und `setup.sh` gehören zu jedem Release und müssen auch beim Update
+von älteren Releases funktionieren. Änderungen, bei denen Betreiber handeln müssen, stehen in den
+Update-Hinweisen.
