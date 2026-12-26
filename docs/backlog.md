@@ -5,7 +5,10 @@ kommen in ein ADR.
 
 ## Als Nächstes
 
-- [ ] Test auf dem Raspberry Pi (arm64, HDMI, Watchdog), danach das erste Release
+- [ ] Test auf dem Raspberry Pi (arm64, HDMI, Watchdog)
+- [ ] Release 0.2.0 auf dem Raspberry Pi prüfen: `./setup.sh update`, dann `./setup.sh autoupdate`. Den Lauf mit
+      `sudo systemctl start br-dashboard-update` starten und das Ergebnis in den Einstellungen ansehen.
+- [ ] Automatisches Update der App mit dem nächsten Release auf dem Raspberry Pi prüfen (ADR 0014)
 - [ ] Prüfung auf neue Releases (ADR 0004)
 
 ## Später
