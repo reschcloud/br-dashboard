@@ -1,6 +1,6 @@
 # 0004 – Neue Releases erkennen und melden
 
-- Status: angenommen
+- Status: angenommen, ergänzt durch 0014
 - Datum: 2026-12-25
 
 ## Kontext

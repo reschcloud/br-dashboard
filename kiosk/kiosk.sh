@@ -25,9 +25,9 @@ die()  { printf '\n✗ %s\n' "$*" >&2; exit 1; }
 
 conf_set() {  # conf_set KEY VALUE
   if grep -q "^$1=" "$CONF"; then
-    tmp=$(mktemp)
+    tmp="$CONF.new"; cp -p "$CONF" "$tmp"   # never leave an empty file
     awk -v k="$1" -v v="$2" 'index($0, k "=") == 1 { print k "=" v; next } { print }' "$CONF" >"$tmp"
-    cat "$tmp" >"$CONF"; rm -f "$tmp"
+    mv -f "$tmp" "$CONF"
   else
     printf '%s=%s\n' "$1" "$2" >>"$CONF"
   fi
@@ -38,11 +38,13 @@ kiosk_install() {
   [ -d /run/systemd/system ] || die "The display part needs systemd."
   info "Installing the compositor and the browser …"
   export DEBIAN_FRONTEND=noninteractive
+  apt-get clean || true   # every new browser would leave its packages on the disk
   apt-get update -q >/dev/null || die "apt-get update failed."
   browser=chromium
   apt-cache show chromium >/dev/null 2>&1 || browser=chromium-browser
   apt-get install -y -q --no-install-recommends sway "$browser" python3 fonts-noto-core \
     libgl1-mesa-dri libegl1 libpam-systemd dbus procps >/dev/null || die "apt-get install failed."
+  apt-get clean || true
 
   id "$KIOSK_USER" >/dev/null 2>&1 \
     || useradd --system --home-dir "$STATE" --shell /usr/sbin/nologin "$KIOSK_USER"

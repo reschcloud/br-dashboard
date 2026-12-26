@@ -1,6 +1,6 @@
 # 0011 – Ein zweiter Container aus demselben Image holt die Daten
 
-- Status: angenommen
+- Status: angenommen, ergänzt durch 0014
 - Datum: 2026-12-25
 
 Ergänzt ADR 0006 und ersetzt das vorläufige Skript. Die Seite und die Dateien in `data/` bleiben die

@@ -31,6 +31,8 @@ jobs:
           sed 's/^BRD_VERSION=.*/BRD_VERSION=dev/; s/^\(BRD_FETCH_.*\)=on/\1=off/' .env.example > .env
           docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:8020/data/snapshot.json
+          curl -fsS -X PUT -H 'Content-Type: application/json' -d '{"auto_update": false}' http://127.0.0.1:8020/api/settings
+          grep -q '"auto_update": false' data/settings.json   # setup.sh looks for exactly this
           curl -fsSI http://127.0.0.1:8020/ | grep -i content-security-policy
 
   licensing:

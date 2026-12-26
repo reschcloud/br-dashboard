@@ -47,6 +47,9 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
 - One image, two services (ADR 0011): `app` reads `data/`, `fetcher` writes it.
 - `backend/sources.py`: the sources and the conversion of units. `backend/__main__.py`: intervals,
   retries, `snapshot.json`.
+- `backend/api.py`: the switches for automatic updates of app and system, the only things the page can
+  change (ADR 0014, 0015). `setup.sh autoupdate` runs the updates on the host. `data/settings.json`,
+  `data/update.json` and `data/os-update.json` are the interface between both: change `api.py` and `setup.sh` together.
 - `kiosk/`: the display on the host (ADR 0012), shipped in the image, installed by `kiosk.sh`.
   `kiosk.py` watches the page title that `web/app.js` sets with `?kiosk`: change both together.
 - `web/app.js`: loads the files, draws all cards, settings, reload every minute.
@@ -57,6 +60,13 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
 
 - The app runs unattended (ADR 0007): nothing may need a click, a hover or scrolling at
   1920 × 1080 and 1080 × 1920; the page has one of these sizes and is scaled to the window (ADR 0009). The page recovers by itself after a server failure and reloads after an update.
+- Wait with `wait()` in `backend/__main__.py`, not with a long `time.sleep()`: it stands still while
+  the computer is suspended.
+- Automatic updates are on by default: an explicit exception from STANDARD.md section 4 (ADR 0014).
+  They run unattended: a release must work without a manual step. An old `setup.sh`
+  installs the new release and waits until `app` and `fetcher` are healthy.
+- Small SD card: clean up before anything new is written, not after a success, and check the free space
+  first (ADR 0014). Every new file needs a limit. Delete only images of this app, never `prune`.
 - Never show old data, only the red warning in its place (ADR 0010). This applies to every new
   element, tooltips included. Limits in `web/app.js`: `OLD_BULLETIN_H` (24), `OLD_STATION_H` (2),
   `OLD_CAM_H` (2), measured against the current time, evaluated again every minute.
@@ -70,8 +80,8 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
   to other sites; the Hüttenkogel image comes from wetter.com.
 - Times are shown in Europe/Vienna, whatever the time zone of the device is.
 - The wall layout hangs on `data-wall` (set by `fitPage()`), not on media queries.
-- `setup.sh` follows the project template; only the configuration section and the `kiosk` command
-  and the small additions listed in ADR 0012 differ.
+- `setup.sh` follows the project template; only the configuration section, the `kiosk` and `autoupdate`
+  commands, the clean-up (ADR 0014) and the small additions listed in ADR 0012 differ.
 - The CSP forbids inline scripts and `style` attributes in markup; set styles through the DOM.
 - In `docker/nginx.conf`, a location with its own `add_header` loses all security headers.
 - The app is for private use; the operator is responsible for the rights of the sources. Keep the
@@ -87,7 +97,8 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
 
 ## Tests
 
-`tests/` covers the converters, the behavior when a source fails, and the dictionaries (same
+`tests/` covers the converters, the behavior when a source fails, the automatic update of `setup.sh`
+(with stand-ins for Docker), and the dictionaries (same
 keys, used keys and icons exist). No test uses the network. The page itself has no automated
 test: check it in a browser at 1920 × 1080 and 1080 × 1920, in both themes, both languages and at 390 px width.
 

@@ -3,6 +3,7 @@
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -51,12 +52,31 @@ class Fetches(unittest.TestCase):
         self.assertEqual(self.read()["webcams"], {"ok": True, "off": True, "time": None, "data": None})
 
     def test_fetch_that_hangs_ends_the_process(self):
-        hang = {name: lambda *_: time.sleep(5) for name in backend.SOURCES}
+        running = threading.Barrier(len(backend.SOURCES) + 1, timeout=10)
+
+        def hangs(*_):
+            running.wait()
+            time.sleep(60)
+        hang = dict.fromkeys(backend.SOURCES, hangs)
         with mock.patch.dict(backend.SOURCES, hang), mock.patch.object(backend, "STUCK_S", -1), \
                 mock.patch.object(backend, "give_up", side_effect=SystemExit) as give_up:
             with self.assertRaises(SystemExit):
                 backend.serve(backend.Store(self.folder))
+            running.wait()  # a thread that starts later would find the real sources
         self.assertIn("no answer", give_up.call_args[0][0])
+
+    def test_start_deletes_what_nothing_overwrites(self):
+        cam = next(iter(backend.sources.WEBCAMS))
+        (self.folder / "webcams").mkdir()
+        for name in (f"webcams/{cam}.jpg", "webcams/gone.jpg", "webcams/x.jpg.tmp", "snapshot.json.tmp",
+                     "settings.json"):
+            (self.folder / name).touch()
+        backend.clean_up(self.folder)
+        left = {str(p.relative_to(self.folder)) for p in self.folder.rglob("*") if p.is_file()}
+        self.assertEqual(left, {f"webcams/{cam}.jpg", "settings.json"})
+        with mock.patch.dict(os.environ, BRD_FETCH_WEBCAMS="off"):
+            backend.clean_up(self.folder)
+        self.assertEqual(list((self.folder / "webcams").iterdir()), [])
 
 
 class Pause(unittest.TestCase):
@@ -70,6 +90,13 @@ class Pause(unittest.TestCase):
         for hours, seconds in ((1, 3600), (22.9, 3600), (23.5, 300), (30, 300)):
             published = (now - timedelta(hours=hours)).isoformat()
             self.assertEqual(backend.pause("bulletin", 0, published, now), seconds)
+
+    def test_suspend_counts_as_waiting(self):
+        clock = mock.Mock(side_effect=[0, 0, 80_000])  # a day of suspend during the first short sleep
+        with mock.patch.object(backend.time, "clock_gettime", clock), \
+                mock.patch.object(backend.time, "sleep") as sleep:
+            backend.wait(3600)
+        sleep.assert_called_once_with(15)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # 0008 – Lange Lageberichte laufen von selbst durch
 
-- Status: angenommen
+- Status: angenommen, ergänzt durch 0016
 - Datum: 2026-12-25
 
 Ersetzt einen Punkt von ADR 0005 und ADR 0007: Der Text des Lageberichts wird nicht mehr kleiner, bis

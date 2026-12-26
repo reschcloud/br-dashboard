@@ -38,17 +38,21 @@ Im Installationsordner:
 Vor dem Update zeigt `setup.sh` die Hinweise zum Update und macht ein Backup. Schlägt das Update fehl,
 stellt `./setup.sh rollback` die vorherige Version und ihre Daten wieder her.
 
+**Automatisch** – nachts, wenn der Timer bei der Installation eingerichtet wurde. Ausschalten in den
+Einstellungen der Seite (Einzelheiten: [Automatische Updates](#automatische-updates)).
+
 ## Funktionen
 
 - Betrieb ohne Bedienung: eine Seite in 16:9 oder 9:16 ohne Scrollen, jede Minute auf dem neuesten Stand
 - Lagebericht für die Ybbstaler Alpen: Gefahrenstufen, Probleme, Expositionen und der volle Text. Ein
-  langer Text läuft langsam von selbst durch.
+  langer Text läuft auf dem Infoscreen langsam und endlos um.
 - 3 gleiche Kacheln mit den aktuellen Werten beliebiger Stationen im Umkreis von 20 km
 - Schneehöhen und Neuschnee im Vergleich, Tabelle aller Stationen
 - Webcams der Gemeindealpe und des Hüttenkogels im Wechsel, 5 bis 60 Sekunden pro Bild
 - Keine veralteten Daten: Eine rote Warnung ersetzt den Lagebericht nach 24 Stunden, Stationswerte und
   Webcam-Bilder nach 2 Stunden.
 - Anzeige auf jedem HDMI-Bildschirm des Raspberry Pi, behebt Störungen von selbst
+- Automatische Updates der App und Sicherheitsupdates des Systems in der Nacht, einzeln abschaltbar
 - Deutsch und Englisch, helle und dunkle Darstellung
 
 Der Browser speichert Stationen, Webcam-Wechsel und Sprache 400 Tage lang in Cookies und erneuert sie
@@ -78,6 +82,7 @@ Alle Einstellungen stehen in `.env`. [`.env.example`](.env.example) erklärt jed
 ./setup.sh update [X.Y.Z]  # Update auf das neueste oder ein bestimmtes Release
 ./setup.sh rollback        # vorherige Version mit den Daten von vor dem letzten Update
 ./setup.sh backup          # Backup von data/, .env und compose.yaml in backups/
+./setup.sh autoupdate      # Timer für automatische Updates einrichten
 ./setup.sh help
 ```
 
@@ -89,6 +94,32 @@ docker compose pull && docker compose up -d
 ```
 
 Eigene Änderungen am Compose-Aufbau gehören in `compose.override.yaml`. Updates ändern diese Datei nie.
+
+### Automatische Updates
+
+`setup.sh` fragt bei der Installation, ob das Gerät sich selbst aktualisieren soll (Vorgabe: ja). Ein
+Timer startet dann jede Nacht zwischen 3 und 4 Uhr:
+
+- **Sicherheitsupdates des Systems**, nur unter Raspberry Pi OS und Debian. Das Gerät startet danach nicht
+  von selbst neu. Ist ein Neustart nötig, steht das in den Einstellungen
+  ([ADR 0015](docs/adr/0015-os-security-updates.md)).
+- **Neue Releases der App**, mit Backup. Läuft das neue Release nicht, kehrt das Gerät zur vorherigen
+  Version zurück und versucht dieses Release nicht noch einmal ([ADR 0014](docs/adr/0014-self-update.md)).
+
+Der Lauf räumt zuerst alte Backups, alte Images dieser App und heruntergeladene Pakete weg. Ist danach
+weniger als 1 GB frei, fallen die Updates aus, und die Einstellungen zeigen eine Warnung. Es bleiben
+höchstens 7 Backups.
+
+Beides hat einen eigenen Schalter in den Einstellungen der Seite, Vorgabe: ein.
+
+```sh
+./setup.sh autoupdate            # Timer einrichten oder erneuern (braucht systemd)
+./setup.sh autoupdate status     # Schalter, letztes Ergebnis, nächster Lauf
+./setup.sh autoupdate uninstall  # Timer entfernen
+journalctl -u br-dashboard-update
+```
+
+Die App hat keine Anmeldung: Wer die Seite öffnen kann, kann auch die Schalter ändern.
 
 ### Bildschirme am Gerät
 

@@ -117,6 +117,7 @@ select { height: var(--ctl-h); min-width: 0; max-width: 62%; padding: 0 10px; bo
 option { background: var(--surface); color: var(--text); }
 .seg { display: inline-flex; padding: 3px; border-radius: var(--radius-ctl); background: var(--surface-2); }
 .seg button { height: calc(var(--ctl-h) - 6px); padding: 0 12px; border-radius: 8px; color: var(--muted); }
+.seg button:disabled { cursor: default; opacity: .5; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); }
 @media (hover: hover) {
   .icon-btn:hover { background: var(--surface-2); color: var(--text); }
@@ -147,7 +148,7 @@ option { background: var(--surface); color: var(--text); }
 .rating + .rating { margin-top: 10px; }
 .rating div { line-height: 1.3; }
 #bulletin .body > p:not(.alarm), .report p { max-width: 60ch; } /* about 70 characters: 45 to 75 read best */
-.report > div { display: flex; flex-direction: column; gap: 12px; }
+.roll > div { display: flex; flex-direction: column; gap: 12px; }
 .problems { display: flex; flex-wrap: wrap; margin-left: 20px; gap: 10px 28px; }
 .problems li { display: flex; align-items: center; gap: 10px; }
 .rose { width: 38px; flex: none; stroke: var(--surface); stroke-width: .8; }
@@ -207,6 +208,7 @@ dialog h3 { margin: 14px 0 4px; }
   #bulletin { padding-bottom: 6px; }
   #bulletin .body { overflow: hidden; }
   .report { flex: 1; min-height: 6em; overflow: hidden; } /* scrollReport() moves the text */
+  .roll.endless > div { padding: 12px 0; border-bottom: 1px solid var(--line-strong); } /* the end of the text */
   .cam { flex: 1; min-height: 0; }
   .cam img { flex: 1; min-height: 0; aspect-ratio: auto; background: none; }
   .figures { gap: 4px 12px; }
@@ -231,7 +233,7 @@ dialog h3 { margin: 14px 0 4px; }
   #webcam { grid-area: 3 / 1 / auto / span 6; }
   #snow { grid-area: 3 / 7 / auto / span 6; }
   #stations { grid-area: 4 / 1 / auto / span 12; }
-  .report > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px; }
+  .roll > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px; }
   .tile { min-height: 347px; }
   .danger > ul:not(.problems) { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px 28px; }
   .rating + .rating { margin-top: 0; }

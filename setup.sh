@@ -14,6 +14,7 @@
 #   ./setup.sh backup          backup of the data, .env and compose.yaml into backups/
 #   ./setup.sh uninstall       stop and remove the app; asks before deleting data
 #   ./setup.sh kiosk [status|uninstall]  dashboard on the screens of this device
+#   ./setup.sh autoupdate [status|uninstall]  updates of app and system at night (on/off: page)
 #   ./setup.sh help
 #   --yes                      answer every question with its default (cron, automation)
 #   --no-start                 install: create .env and folders, but do not start yet
@@ -68,6 +69,11 @@ hook_after_install() {       # install, after the first healthy start: e.g. crea
     fi
     sleep 3; waited=$((waited + 3))
   done
+  # without a terminal only when no password is needed; the subshell keeps "die" from ending the install
+  if [ -d /run/systemd/system ] && { [ -n "$TTY" ] || [ -z "$AS_ROOT" ] || sudo -n true 2>/dev/null; } \
+    && confirm "Install new releases and security updates of the system automatically at night? The settings of the page can switch this off." y; then
+    (autoupdate_install) || warn "Automatic updates were not set up. Try again: ./setup.sh autoupdate"
+  fi
   # only where screens can be connected; the default is yes on a Raspberry Pi
   if ls /sys/class/drm/card*-* >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
     default=n
@@ -79,9 +85,19 @@ hook_after_install() {       # install, after the first healthy start: e.g. crea
   fi
 }
 hook_after_update() {        # update and rollback, after the app is healthy again
+  # cmd_update only waits for the web server; without the fetcher the page has no data.
+  # After a rollback the version is not the target: no second rollback.
+  if [ "$(env_get "$VERSION_KEY")" = "${target:-}" ] && $COMPOSE config --services | grep -qx fetcher \
+    && ! (SERVICE=fetcher; wait_healthy); then
+    warn "The fetcher of $APP_NAME $target is not healthy."
+    if confirm "Roll back to $installed with the backup from before the update?" y; then cmd_rollback --confirmed; fi
+    exit 1
+  fi
+  [ ! -f "$UPDATE_TIMER" ] || (autoupdate_install) || true
   [ ! -d "$KIOSK_LIB" ] || kiosk install || true
 }
 hook_before_uninstall() {    # uninstall, while the app still exists
+  [ ! -f "$UPDATE_TIMER" ] || autoupdate_uninstall
   [ -d "$KIOSK_LIB" ] || return 0
   ! confirm "Remove the dashboard from the screens of this device and its settings?" y || kiosk uninstall
 }
@@ -117,6 +133,185 @@ cmd_kiosk() {                # ./setup.sh kiosk [status|uninstall]
   if [ "$KIOSK_ACTION" = install ]; then setup_engine; kiosk_ask; fi
   kiosk "$KIOSK_ACTION"
 }
+# Automatic updates of the app (ADR 0014) and of the system (ADR 0015): a systemd timer runs
+# "setup.sh autoupdate run" at night as root. The page sets the switches (data/settings.json) and
+# shows the results (data/update.json, data/os-update.json).
+UPDATE_UNIT=br-dashboard-update
+UPDATE_TIMER="/etc/systemd/system/$UPDATE_UNIT.timer"
+UPDATE_ACTION=install
+autoupdate_result() {        # autoupdate_result FILE RESULT [VERSION] [REBOOT]; read by backend/api.py
+  report=$(mktemp)
+  printf '{"time": "%s", "result": "%s", "version": "%s", "reboot": %s}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "${3:-}" "${4:-false}" >"$report"
+  chmod 644 "$report"
+  # the containers own data/: replace the name, never write through a link
+  $AS_ROOT mv -fT "$report" "data/$1"
+}
+autoupdate_install() {
+  if [ ! -d /run/systemd/system ]; then warn "Automatic updates need systemd."; return 1; fi
+  need_root "the timer for automatic updates"
+  units=$(mktemp -d)
+  cat >"$units/$UPDATE_UNIT.service" <<EOF
+[Unit]
+Description=$APP_NAME: security updates of the system and new release of the app
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+WorkingDirectory=$(pwd | sed 's/%/%%/g')
+ExecStart=/bin/sh ./setup.sh autoupdate run --yes
+TimeoutStartSec=6h
+EOF
+  cat >"$units/$UPDATE_UNIT.timer" <<EOF
+[Unit]
+Description=$APP_NAME: updates every night
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Europe/Vienna
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  if $AS_ROOT install -m 644 "$units/$UPDATE_UNIT.service" "$units/$UPDATE_UNIT.timer" /etc/systemd/system/ \
+    && $AS_ROOT systemctl daemon-reload && $AS_ROOT systemctl enable --quiet --now "$UPDATE_UNIT.timer"
+  then result=0; else result=1; fi
+  rm -rf "$units"
+  [ "$result" -eq 0 ] || return 1
+  [ -f data/update.json ] || autoupdate_result update.json ready
+  if autoupdate_os_install; then
+    grep -q unsupported data/os-update.json 2>/dev/null || [ ! -f data/os-update.json ] || return 0
+    autoupdate_result os-update.json ready
+  else
+    autoupdate_result os-update.json unsupported
+  fi
+  info "Automatic updates are ready. Switch them on or off in the settings of the page."
+}
+autoupdate_os_install() {    # the package that installs only security updates, without its own schedule
+  if ! command -v apt-get >/dev/null 2>&1; then
+    info "Security updates of the system need Raspberry Pi OS or Debian."; return 1
+  fi
+  if command -v unattended-upgrade >/dev/null 2>&1; then return 0; fi
+  info "Installing unattended-upgrades …"
+  $AS_ROOT apt-get clean || true
+  # preseeded off: otherwise the package runs by itself, also when the switch of the page is off
+  if echo "unattended-upgrades unattended-upgrades/enable_auto_updates boolean false" | $AS_ROOT debconf-set-selections \
+    && { $AS_ROOT apt-get update -q >/dev/null || true; } \
+    && $AS_ROOT env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -q unattended-upgrades >/dev/null
+  then $AS_ROOT apt-get clean || true; return 0; fi
+  warn "Could not install unattended-upgrades: no security updates of the system."
+  return 1
+}
+autoupdate_uninstall() {
+  need_root "the timer for automatic updates"
+  $AS_ROOT systemctl disable --now "$UPDATE_UNIT.timer" >/dev/null 2>&1 || true
+  $AS_ROOT rm -f "$UPDATE_TIMER" "/etc/systemd/system/$UPDATE_UNIT.service" \
+    data/update.json data/os-update.json \
+    .auto-update-tried .auto-update-running
+  $AS_ROOT systemctl daemon-reload
+  info "Automatic updates removed. The package unattended-upgrades stays."
+}
+autoupdate_status() {
+  if [ ! -f "$UPDATE_TIMER" ]; then info "Automatic updates are not set up: ./setup.sh autoupdate"; return 0; fi
+  if autoupdate_on auto_update; then state=on; else state=off; fi
+  printf 'New releases: %s\n  %s\n' "$state" "$(cat data/update.json 2>/dev/null)"
+  if autoupdate_on os_update; then state=on; else state=off; fi
+  printf 'Security updates of the system: %s\n  %s\n' "$state" "$(cat data/os-update.json 2>/dev/null)"
+  systemctl list-timers --no-pager "$UPDATE_UNIT.timer" || true
+  printf 'Messages: journalctl -u %s\n' "$UPDATE_UNIT"
+}
+autoupdate_on() { ! grep -q "\"$1\": false" data/settings.json 2>/dev/null; }  # on until switched off
+autoupdate_repair() {        # after a failed or interrupted update: the previous version, from the local image
+  if grep -q "^$VERSION_KEY=" .env.before-update 2>/dev/null; then
+    mv .env.before-update .env
+    [ ! -s compose.yaml.before-update ] || mv compose.yaml.before-update compose.yaml
+  fi
+  rm -f .env.new .env.before-update compose.yaml.before-update compose.yaml.new .env.example.new
+  $COMPOSE up -d --remove-orphans || warn "Could not start $APP_NAME."
+}
+autoupdate_owner() {         # root wrote the files: give them back to the owner of the folder
+  chown -h "$(stat -c %u:%g .)" .env .env.example compose.yaml setup.sh backups backups/* 2>/dev/null || true
+}
+autoupdate_run() {           # called by the timer
+  [ -z "$AS_ROOT" ] || die "Only the timer runs this: sudo systemctl start $UPDATE_UNIT"
+  find_compose || die "Docker Compose is missing."
+  if [ -f .auto-update-running ]; then
+    warn "The last automatic update was interrupted."
+    autoupdate_repair
+    autoupdate_owner
+    rm -f .auto-update-running
+  elif [ -n "$(find .env.before-update -mmin -60 2>/dev/null)" ]; then
+    info "Another update runs."; return 0
+  fi
+  # clean up first, also when both switches are off
+  rm -f backups/*.partial
+  prune_backups
+  remove_old_images "$(env_get "$VERSION_KEY")"
+  # a process of its own: whatever happens there, the app gets its update
+  failed=0
+  sh ./setup.sh autoupdate os --yes || failed=1
+  autoupdate_app
+  return "$failed"
+}
+autoupdate_os() {            # security updates of the system; never restarts the device
+  [ -z "$AS_ROOT" ] || die "Only the timer runs this: sudo systemctl start $UPDATE_UNIT"
+  if ! command -v unattended-upgrade >/dev/null 2>&1; then autoupdate_result os-update.json unsupported; return 0; fi
+  if ! autoupdate_on os_update; then autoupdate_result os-update.json off; return 0; fi
+  find_compose || true   # enough_space also looks where the images are
+  apt-get clean || true   # downloaded packages, only a copy
+  if ! enough_space 1024; then
+    warn "Less than 1 GB of disk space is free: no security updates."
+    autoupdate_result os-update.json no-space; return 0
+  fi
+  outcome=current
+  before=$(cksum /var/lib/dpkg/status)
+  # one package source that does not answer must not stop the updates from the others
+  apt-get -q -o DPkg::Lock::Timeout=600 -o APT::Update::Error-Mode=any update || outcome=unknown
+  DEBIAN_FRONTEND=noninteractive unattended-upgrade || outcome=failed
+  apt-get clean || true
+  if [ "$before" != "$(cksum /var/lib/dpkg/status)" ]; then
+    [ "$outcome" = failed ] || outcome=updated
+    # the browser or a library may be new
+    [ ! -d "$KIOSK_LIB" ] || systemctl try-restart br-dashboard-kiosk.service || true
+  fi
+  if [ -f /run/reboot-required ]; then reboot=true; else reboot=false; fi
+  autoupdate_result os-update.json "$outcome" "" "$reboot"
+  [ "$outcome" != failed ]
+}
+autoupdate_app() {           # tries every release only once
+  if ! autoupdate_on auto_update; then autoupdate_result update.json off; return 0; fi
+  installed=$(env_get "$VERSION_KEY")
+  valid_version "${installed:-x}" || die "$VERSION_KEY in .env is not a release version: '$installed'"
+  latest=$(latest_release)
+  if [ -z "$latest" ]; then info "GitHub names no release."; autoupdate_result update.json unknown; return 0; fi
+  if ! version_lt "$installed" "$latest"; then info "$installed is up to date."; autoupdate_result update.json current; return 0; fi
+  if [ "$(cat .auto-update-tried 2>/dev/null)" = "$latest" ]; then
+    info "The update to $latest failed before. Try it by hand: ./setup.sh update"
+    autoupdate_result update.json failed "$latest"; return 0
+  fi
+  if ! enough_space 1024; then
+    warn "Less than 1 GB of disk space is free: no update."
+    autoupdate_result update.json no-space; return 0   # not counted as a try
+  fi
+  # A download that fails must not change anything: load the image first, else try again next night.
+  if ! $ENGINE pull -q "ghcr.io/$REPO:$latest"; then autoupdate_result update.json unknown; return 0; fi
+  printf '%s\n' "$latest" >.auto-update-tried
+  : >.auto-update-running
+  # a process of its own: "set -e" and "exit" work there as in an update by hand
+  if sh ./setup.sh update "$latest" --yes; then outcome=updated; else outcome=failed; autoupdate_repair; remove_old_images "$installed"; fi
+  autoupdate_owner
+  rm -f .auto-update-running
+  autoupdate_result update.json "$outcome" "$latest"
+  [ "$outcome" = updated ]
+}
+cmd_autoupdate() {           # ./setup.sh autoupdate [status|uninstall]
+  [ -f .env ] || die "No installation here (.env missing)."
+  refuse_checkout
+  "autoupdate_$UPDATE_ACTION"
+}
 app_url() {                  # address shown to the user
   port=$(env_get "${PREFIX}_PORT"); port="${port:-$DEFAULT_PORT}"
   bind=$(env_get "${PREFIX}_BIND"); bind="${bind:-127.0.0.1}"
@@ -132,9 +327,13 @@ backup_restore() {           # backup_restore ARCHIVE: back to the state in the 
   tar_restore "$1"
 }
 app_option() {               # app_option "$@": extra command-line options; return 1 if unknown,
-  [ "$1" = kiosk ] && [ -z "$COMMAND" ] || return 1
-  COMMAND=kiosk              # set EXTRA_SHIFT=1 when the option consumed the next argument
-  case "${2:-}" in install|status|uninstall) KIOSK_ACTION="$2"; EXTRA_SHIFT=1 ;; esac
+  [ -z "$COMMAND" ] || return 1
+  case "$1" in               # set EXTRA_SHIFT=1 when the option consumed the next argument
+    kiosk) case "${2:-}" in install|status|uninstall) KIOSK_ACTION="$2"; EXTRA_SHIFT=1 ;; esac ;;
+    autoupdate) case "${2:-}" in install|status|uninstall|run|os) UPDATE_ACTION="$2"; EXTRA_SHIFT=1 ;; esac ;;
+    *) return 1 ;;
+  esac
+  COMMAND="$1"
 }
 # ================================================================ end of app configuration
 
@@ -241,13 +440,14 @@ upgrade_notes() {  # upgrade_notes OLD NEW: "Upgrade notes" of every release in 
 # ---------------------------------------------------------------- .env
 env_get() { [ -f .env ] || return 0; sed -n "s/^$1=//p" .env | tail -n 1 | sed 's/^"\(.*\)"$/\1/'; }
 env_set() {  # env_set KEY VALUE: replace or append, keeping permissions and order
-  tmp=$(mktemp)
+  # a copy with the same owner and mode, then a rename: a full disk or a power cut never empties .env
+  cp -p .env .env.new
   if grep -q "^$1=" .env; then
-    awk -v k="$1" -v v="$2" 'index($0, k "=") == 1 { print k "=" v; next } { print }' .env >"$tmp"
+    awk -v k="$1" -v v="$2" 'index($0, k "=") == 1 { print k "=" v; next } { print }' .env >.env.new
   else
-    cat .env >"$tmp"; printf '%s=%s\n' "$1" "$2" >>"$tmp"
+    printf '%s=%s\n' "$1" "$2" >>.env.new
   fi
-  cat "$tmp" >.env && rm -f "$tmp"
+  mv -f .env.new .env
 }
 random_secret() {
   if command -v openssl >/dev/null 2>&1; then openssl rand -hex 24
@@ -380,8 +580,8 @@ check_backup_space() {  # check_backup_space PATHS…: stop when the backup does
   space=$(df -Pk backups | awk 'NR == 2 { print $2 " " $4 }')
   total_kb=${space% *}; free_kb=${space#* }
   total_kb=${total_kb:-0}; free_kb=${free_kb:-0}
-  [ "$free_kb" -gt "$need_kb" ] \
-    || die "Not enough free space for a backup: about $((need_kb / 1024)) MB needed, $((free_kb / 1024)) MB free. Delete old files in backups/ and try again."
+  [ "$free_kb" -gt $((need_kb + 204800)) ] \
+    || die "Not enough free space for a backup: about $((need_kb / 1024 + 200)) MB needed, $((free_kb / 1024)) MB free. Delete old files in backups/ and try again."
   if [ "$total_kb" -gt 0 ] && [ $(((free_kb - need_kb) * 100 / total_kb)) -lt 20 ]; then
     warn "After this backup less than 20 % of the disk is free. The app pauses downloads below that – delete old backups in backups/ if you do not need them."
   fi
@@ -389,6 +589,9 @@ check_backup_space() {  # check_backup_space PATHS…: stop when the backup does
 
 tar_backup() {  # tar_backup NAME → prints the archive path; stops the containers while copying
   mkdir -p backups
+  # clean up first: what an interrupted backup left, and room for the new archive
+  rm -f backups/*.partial
+  prune_backups 1
   file="backups/$1-$(date +%Y%m%d-%H%M%S).tar.gz"
   paths=".env compose.yaml"
   for d in $DATA_DIRS; do [ -e "$d" ] && paths="$paths $d"; done
@@ -397,7 +600,7 @@ tar_backup() {  # tar_backup NAME → prints the archive path; stops the contain
   running=$($COMPOSE ps -q 2>/dev/null || true)
   if [ -n "$running" ]; then
     # Interrupted: never leave the app stopped. Finish the stop first, or "start" does nothing.
-    trap 'trap "" INT TERM HUP; $COMPOSE stop >/dev/null 2>&1; $COMPOSE start >/dev/null 2>&1; exit 1' INT TERM HUP
+    trap 'trap "" INT TERM HUP; rm -f "$file.partial"; $COMPOSE stop >/dev/null 2>&1; $COMPOSE start >/dev/null 2>&1; exit 1' INT TERM HUP
     # with "||": otherwise "set -e" ends the shell before the trap runs
     $COMPOSE stop >/dev/null 2>&1 || {
       $COMPOSE start >/dev/null 2>&1 || true
@@ -405,29 +608,57 @@ tar_backup() {  # tar_backup NAME → prints the archive path; stops the contain
     }
   fi
   # shellcheck disable=SC2086  # paths is a list
-  if ! with_root_fallback tar czpf "$file" $paths; then
-    rm -f "$file"
+  if ! with_root_fallback tar czpf "$file.partial" $paths; then
+    rm -f "$file.partial"
     [ -z "$running" ] || $COMPOSE start >/dev/null 2>&1 || true
     die "Backup failed – nothing was changed."
   fi
-  [ -z "$AS_ROOT" ] || [ -w "$file" ] || $AS_ROOT chown "$(id -u):$(id -g)" "$file"
-  chmod 600 "$file"
+  [ -z "$AS_ROOT" ] || [ -w "$file.partial" ] || $AS_ROOT chown "$(id -u):$(id -g)" "$file.partial"
+  chmod 600 "$file.partial"
+  sync   # complete on the disk before it gets its final name
+  mv "$file.partial" "$file"
   [ -z "$running" ] || $COMPOSE start >/dev/null 2>&1
   trap - INT TERM HUP
   printf '%s' "$file"
 }
 
 tar_restore() {  # tar_restore ARCHIVE: data dirs, .env and compose.yaml as they were
+  gzip -t "$1" || return 1   # a broken archive must not cost the data
   $COMPOSE down
   for d in $DATA_DIRS; do [ ! -e "$d" ] || with_root_fallback rm -rf "$d"; done
   with_root_fallback tar xzpf "$1"
 }
 
-prune_backups() {
+prune_backups() {  # prune_backups [N]: keep KEEP_BACKUPS archives, or N fewer to make room
+  # the archive for "rollback" stays in any case
   # shellcheck disable=SC2012  # file names are generated by this script
+  protected=$(ls -1t backups/pre-update-v*.tar.gz 2>/dev/null | head -n 1)
+  keep=$((KEEP_BACKUPS - ${1:-0}))
+  [ -z "$protected" ] || keep=$((keep - 1))
+  # shellcheck disable=SC2010,SC2012  # file names are generated by this script
   ls -1t backups/*.tar.gz backups/*.tar.gz.rolled-back 2>/dev/null \
-    | tail -n +"$((KEEP_BACKUPS + 1))" \
-    | while read -r old; do rm -f "$old"; done
+    | grep -vxF "${protected:-none}" \
+    | tail -n +"$((keep + 1))" \
+    | while read -r old; do rm -f "$old" || true; done
+}
+
+remove_old_images() {  # remove_old_images X.Y.Z…: every image of this app except these versions
+  $ENGINE images --format '{{.Repository}} {{.Tag}} {{.ID}}' 2>/dev/null \
+    | while read -r repository tag id; do
+        [ "$repository" = "ghcr.io/$REPO" ] || continue
+        case " $* " in *" $tag "*) continue ;; esac
+        [ "$tag" != "<none>" ] || { $ENGINE rmi "$id" >/dev/null 2>&1 || true; continue; }
+        $ENGINE rmi "$repository:$tag" >/dev/null 2>&1 || true   # one in use stays
+      done
+}
+
+enough_space() {  # enough_space MB: free in this folder, on the system and where the images are?
+  images=$($ENGINE info -f '{{.DockerRootDir}}' 2>/dev/null) || images=""
+  for p in . / "$images"; do
+    [ -d "$p" ] || continue
+    free_kb=$(df -Pk "$p" | awk 'NR == 2 { print $4 }')
+    [ "${free_kb:-0}" -ge $(($1 * 1024)) ] || return 1
+  done
 }
 
 offer_remove_old_images() {  # offer_remove_old_images X.Y.Z: clean up old app image tags after update/rollback
@@ -554,6 +785,10 @@ cmd_update() {
   notes=$(upgrade_notes "$installed" "$target")
   [ -z "$notes" ] || printf '\nUpgrade notes:\n%s\n\n' "$notes"
   confirm "Update now?" y || { info "Cancelled."; return 0; }
+
+  # clean up before anything new is written
+  remove_old_images "$installed" "$target"
+  enough_space 500 || die "Less than 500 MB of disk space are free – nothing was changed. Free some space and try again."
 
   # download first: a failed download must not leave the app stopped
   fetch "$target" compose.yaml compose.yaml.new
@@ -689,5 +924,6 @@ case "$COMMAND" in
   backup) cmd_backup ;;
   uninstall) cmd_uninstall ;;
   kiosk) cmd_kiosk ;;
+  autoupdate) cmd_autoupdate ;;
   "") cmd_default ;;
 esac

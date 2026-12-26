@@ -15,7 +15,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from backend import sources
+from backend import api, sources
 
 DATA = Path(os.environ.get("BRD_DATA_DIR") or Path(__file__).resolve().parent.parent / "data")
 ALIVE = Path("/tmp/alive")  # read by the healthcheck in compose.yaml
@@ -27,6 +27,8 @@ RETRY_S = 30  # after a failure; doubles up to the normal interval
 STUCK_S = 900  # one fetch takes this long: end the process, Docker starts it again
 MIN_FREE = 50 * 1024 * 1024
 NGINX_UID = 101
+# Goes on while the computer is suspended; time.sleep() and time.monotonic() stand still.
+CLOCK = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
 
 
 def log(text):
@@ -99,6 +101,21 @@ def pause(name, failures, moment, now=None):
     return INTERVAL_S[name]
 
 
+def wait(seconds):
+    """Sleep in short steps, so that a fetch that became due during a suspend starts soon after it."""
+    end = time.clock_gettime(CLOCK) + seconds
+    while (left := end - time.clock_gettime(CLOCK)) > 0:
+        time.sleep(min(left, 15))
+
+
+def clean_up(folder):
+    """Delete what no fetch overwrites: images of cameras that are gone or off, interrupted writes."""
+    keep = {f"{name}.jpg" for name in sources.WEBCAMS} if enabled("webcams") else set()
+    for path in (*folder.glob("*.tmp"), *(folder / "webcams").glob("*")):
+        if path.name not in keep and path.is_file():
+            path.unlink()
+
+
 def drop_privileges(folder):
     """Started as root: continue as the owner of data/, so that backups need no root rights."""
     if os.getuid() != 0:
@@ -132,8 +149,12 @@ def serve(store):
             started[name] = time.monotonic()
             failures = 0 if run(name, store) else failures + 1
             del started[name]
-            time.sleep(pause(name, failures, store.snapshot[name]["time"]))
+            wait(pause(name, failures, store.snapshot[name]["time"]))
 
+    try:
+        api.start(store.folder)
+    except OSError as e:  # the data matters more than the switch in the settings
+        log(f"FAILED  settings: {e}")
     threads = []
     for name in SOURCES:
         if enabled(name):
@@ -161,6 +182,10 @@ def main(args):
         DATA.chmod(0o755)  # nginx reads the files as another user
     except PermissionError:
         log(f"cannot change the mode of {DATA}; the web server must be able to read it")
+    try:
+        clean_up(DATA)
+    except OSError as e:
+        log(f"FAILED  cleaning up: {e}")
     store = Store(DATA)
     store.write()
     if args == ["--once"]:

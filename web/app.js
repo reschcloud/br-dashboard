@@ -17,7 +17,6 @@ const SNOW_ROWS = 10; // the table of the stations has them all
 const DEFAULT_STATIONS = ["OTSC1", "MARI1", "WAAW2"]; // one per tile
 const INTERVALS = [5, 10, 20, 30, 60]; // seconds per webcam
 const SCROLL_PX_S = 6; // long bulletin text: slow enough to read along
-const SCROLL_HOLD_MS = 10_000; // rest at the start and at the end
 const COOKIE_DAYS = 400; // the longest time browsers accept; renewed at every start
 const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const PROBLEM_ICONS = {
@@ -54,6 +53,7 @@ const state = {
   cam: null, // ID of the webcam on display
   snapshot: null,
   unreachable: false,
+  updates: null, // answer of api/settings; null: not available
 };
 let dict = {};
 
@@ -240,37 +240,44 @@ function drawBulletin() {
     b.highlights ? h("p", {}, b.highlights) : "",
   );
   if (trend) s.body.append(h("p", { class: "with-icon muted" }, icon(trend), t(`tendency.${b.tendency.type}`)));
-  s.body.append(h("div", { class: "report" }, h("div", {},
+  s.body.append(h("div", { class: "report" }, h("div", { class: "roll" }, h("div", {},
     ["activity", "snowpack", "weather"].filter((k) => b[k]).map((k) => h("div", {}, h("h3", {}, t(k)), h("p", {}, b[k]))),
-    b.tendency.text ? h("div", {}, h("h3", {}, t("outlook")), h("p", {}, b.tendency.text)) : null)));
+    b.tendency.text ? h("div", {}, h("h3", {}, t("outlook")), h("p", {}, b.tendency.text)) : null))));
 }
 
 let scrolling;
 /**
- * The bulletin is as long as the forecaster writes it, and nobody scrolls on a wall display:
- * text that does not fit moves up slowly, rests, and starts again.
+ * Nobody scrolls on a wall display: text that does not fit moves up all the time and starts again
+ * without a gap (ADR 0016). Copies of the text follow each other; after the height of one copy the picture is the
+ * same as at the start. Smaller windows show the whole text and do not move it.
  */
 function scrollReport() {
   const before = scrolling && { at: scrolling.currentTime, duration: scrolling.effect.getTiming().duration };
   scrolling?.cancel();
   scrolling = undefined;
-  const text = $(".report > div");
-  if (!text) return;
-  const page = text.parentElement.clientHeight;
-  const way = text.offsetHeight - page;
-  if (way <= 1 || !page) return;
-  const move = (way / SCROLL_PX_S) * 1000;
-  const duration = move + 2 * SCROLL_HOLD_MS;
-  const [top, end] = ["none", `translateY(${-way}px)`];
-  // Reduced motion: a page at a time instead of a movement.
+  const roll = $(".report .roll");
+  if (!roll) return;
+  const copy = roll.firstElementChild;
+  roll.replaceChildren(copy);
+  const page = roll.parentElement.clientHeight;
+  copy.style.height = "";
+  roll.classList.remove("endless");
+  if (!document.documentElement.dataset.wall || !page || copy.offsetHeight <= page) return;
+  roll.classList.add("endless");
+  const way = copy.offsetHeight + 1;
+  copy.style.height = `${way}px`; // whole pixels: otherwise the text jumps a little at the start
+  const copies = 1 + Math.ceil(page / way);
+  for (let i = 1; i < copies; i += 1) {
+    const next = copy.cloneNode(true);
+    next.setAttribute("aria-hidden", "true");
+    roll.append(next);
+  }
+  const duration = (way / SCROLL_PX_S) * 1000;
+  // Reduced motion: a part of a page at a time instead of a movement.
   const easing = matchMedia("(prefers-reduced-motion: reduce)").matches
     ? `steps(${Math.ceil(way / (page * 0.8))})` : "linear";
-  scrolling = text.animate([
-    { transform: top, offset: 0 },
-    { transform: top, offset: SCROLL_HOLD_MS / duration, easing },
-    { transform: end, offset: 1 - SCROLL_HOLD_MS / duration },
-    { transform: end, offset: 1 },
-  ], { duration, iterations: Infinity });
+  scrolling = roll.animate([{ transform: "none" }, { transform: `translateY(${-100 / copies}%)` }],
+    { duration, easing, iterations: Infinity });
   // The page is drawn again every minute: the same text continues where it was.
   if (before?.duration === duration) scrolling.currentTime = before.at;
 }
@@ -427,6 +434,7 @@ function drawSettings() {
     drawSettings();
     rotate();
   });
+  drawUpdates();
   $("#sources").replaceChildren(h("ul", { class: "plain" }, ["bulletin", "stations", "webcams"].map((k) => {
     const part = state.snapshot?.[k];
     const old = k === "bulletin" ? tooOld(part?.time, OLD_BULLETIN_H, AHEAD_BULLETIN_H) : tooOld(part?.time, OLD_STATION_H);
@@ -437,11 +445,50 @@ function drawSettings() {
   })));
 }
 
-function segment(selector, options, current, pick) {
+/** Automatic updates run on the host (setup.sh autoupdate, ADR 0014 and 0015); the page only sets the switches. */
+function drawUpdates() {
+  const u = state.updates;
+  const locked = !u ? t("update.unavailable")
+    : !/^\d+\.\d+\.\d+$/.test(state.version) ? t("update.dev")
+      : !u.auto_update.host ? t("update.setup") : null;
+  drawUpdate("#auto-update", "auto_update", locked, (host, time) => {
+    if (host.result === "failed") return badge("warn", "alert", t("update.failed", { v: host.version ?? "" }));
+    if (host.result === "no-space") return badge("warn", "alert", t("update.noSpace", time));
+    if (host.result === "unknown") return badge("warn", "alert", t("update.noAnswer", time));
+    return `${t("update.on")} ${t("update.checked", time)}`;
+  }, t("update.off"));
+  const unsupported = !locked && [null, "unsupported"].includes(u.os_update.host?.result ?? null);
+  drawUpdate("#os-update", "os_update", locked ? "" : unsupported ? t("os.unsupported") : null, (host, time) => {
+    if (host.result === "failed") return badge("warn", "alert", t("os.failed", time));
+    if (host.reboot) return badge("warn", "alert", t("os.reboot"));
+    if (host.result === "no-space") return badge("warn", "alert", t("update.noSpace", time));
+    if (host.result === "unknown") return badge("warn", "alert", t("update.noAnswer", time));
+    return `${t("os.on")} ${t("update.checked", time)}`;
+  }, t("os.off"));
+}
+
+/** locked: why the switch has no effect, or null. A locked switch shows "off": nothing happens. */
+function drawUpdate(selector, name, locked, status, offText) {
+  const part = state.updates?.[name];
+  const on = locked === null && part.on;
+  segment(selector, [[false, t("off")], [true, t("on")]], on, (v) => loadUpdates({ [name]: v }), locked !== null);
+  const text = locked ?? (on ? status(part.host, { time: when(part.host.time) }) : offText);
+  const line = $(`${selector}-state`);
+  line.classList.toggle("with-icon", Array.isArray(text));
+  line.replaceChildren(...[text].flat());
+}
+
+async function loadUpdates(change) {
+  const options = change && { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) };
+  state.updates = await getJson("api/settings", options).catch(() => null);
+  drawUpdates();
+}
+
+function segment(selector, options, current, pick, disabled = false) {
   const box = $(selector);
   const focused = box.contains(document.activeElement);
   box.replaceChildren(...options.map(([v, label]) =>
-    h("button", { type: "button", "aria-pressed": String(v === current), onclick: () => pick(v) }, label)));
+    h("button", { type: "button", "aria-pressed": String(v === current), disabled, onclick: () => pick(v) }, label)));
   if (focused) $('[aria-pressed="true"]', box)?.focus();
 }
 
@@ -476,8 +523,8 @@ function draw() {
 
 /* ---------------------------------------------------------------- Loading */
 
-async function getJson(url) {
-  const r = await fetch(url, { cache: "no-cache", signal: AbortSignal.timeout(20_000) });
+async function getJson(url, options) {
+  const r = await fetch(url, { ...options, cache: "no-cache", signal: AbortSignal.timeout(20_000) });
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r.json();
 }
@@ -512,7 +559,10 @@ $$(".tile").forEach((card, i) => $("select", card).addEventListener("change", (e
   drawTile(card, i);
   drawStations();
 }));
-$("#open-settings").addEventListener("click", () => $("#settings").showModal());
+$("#open-settings").addEventListener("click", () => {
+  $("#settings").showModal();
+  loadUpdates();
+});
 for (const node of $$("[data-close]")) node.addEventListener("click", () => node.closest("dialog").close());
 for (const node of $$("dialog")) node.addEventListener("click", (e) => e.target === node && node.close());
 // Renew the cookies: a browser deletes them COOKIE_DAYS after the last write.
