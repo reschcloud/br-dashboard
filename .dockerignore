@@ -2,6 +2,7 @@
 !docker
 !web
 !backend/*.py
+!backend/sources.example.toml
 !kiosk/*
 kiosk/__pycache__
 !LICENSE

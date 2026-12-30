@@ -18,8 +18,8 @@ services:
     read_only: true
     tmpfs: [/tmp]
     ports:
-      # 127.0.0.1: only a reverse proxy on this host can reach the app.
-      # BRD_BIND=0.0.0.0 exposes it directly (only with the app's own TLS).
+      # 127.0.0.1: only this device and a reverse proxy on it can reach the app.
+      # BRD_BIND=0.0.0.0 opens it for the home network, over HTTP and without a login (ADR 0017).
       - "${BRD_BIND:-127.0.0.1}:${BRD_PORT:-8020}:8000"
     volumes:
       - ./data:/data:ro   # the web server only reads; the fetcher writes (ADR 0011)
@@ -37,6 +37,7 @@ services:
     restart: always
     logging: *logging
     env_file: .env
+    uts: host   # the host name, for the first line of Telegram messages
     entrypoint: ["python3", "-m", "backend"]
     stop_signal: SIGTERM   # the nginx image sets SIGQUIT
     # Starts as root only to continue as the owner of data/.

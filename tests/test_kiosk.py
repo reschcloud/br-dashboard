@@ -25,6 +25,8 @@ class Outputs(unittest.TestCase):
     def test_settings_go_into_the_address(self):
         with mock.patch.dict(os.environ, BRD_KIOSK_LANG="de", BRD_KIOSK_STATIONS=""):
             self.assertEqual(kiosk.page_url("HDMI-A-1"), "http://127.0.0.1:8020/?kiosk=1&lang=de")
+            self.assertEqual(kiosk.page_url("HDMI-A-1", "http://192.0.2.7:8020"),
+                             "http://127.0.0.1:8020/?kiosk=1&lang=de&address=http%3A%2F%2F192.0.2.7%3A8020")
 
 
 class SignOfLife(unittest.TestCase):
@@ -57,10 +59,11 @@ class Rounds(unittest.TestCase):
         self.screen.stop = lambda: setattr(self.screen, "process", None)
         self.screen.start = mock.Mock()
 
-    def tick(self, wrong=None, server=True, night=False):
+    def tick(self, wrong=None, server=True, night=False, address=None):
         output = {"name": "X", "active": True}
         with mock.patch.multiple(kiosk, swaymsg=lambda *a: [output] if "get_outputs" in a else {},
-                                 server_up=lambda: server, is_night=lambda *_: night, log=mock.Mock()), \
+                                 server_up=lambda: server, is_night=lambda *_: night,
+                                 lan_address=lambda: address, log=mock.Mock()), \
                 mock.patch.object(self.screen, "check", return_value=wrong):
             kiosk.tick({"X": self.screen})
 
@@ -84,6 +87,35 @@ class Rounds(unittest.TestCase):
         self.assertIsNotNone(self.screen.process)
         self.tick(night=True)
         self.screen.start.assert_called_once()
+
+    def test_new_address_needs_a_new_browser_when_it_stays(self):
+        self.tick("browser ended", address="http://192.0.2.7:8020")
+        self.assertEqual(self.screen.address, "http://192.0.2.7:8020")
+        self.screen.start.reset_mock()
+        self.screen.process = mock.Mock()
+        for address in [None] * 10 + ["http://192.0.2.8:8020"] * (kiosk.ADDRESS_ROUNDS - 1):
+            self.tick(address=address)
+        self.screen.start.assert_not_called()
+        self.tick(address="http://192.0.2.8:8020")
+        self.screen.start.assert_called_once()
+        self.assertEqual(self.screen.address, "http://192.0.2.8:8020")
+
+
+class Address(unittest.TestCase):
+    def ask(self, ip, reachable):
+        with mock.patch.object(kiosk.socket, "socket") as sock, \
+                mock.patch.object(kiosk, "server_up", return_value=reachable):
+            sock.return_value.__enter__.return_value.getsockname.return_value = (ip, 5)
+            return kiosk.lan_address()
+
+    def test_only_an_address_that_other_devices_can_open(self):
+        self.assertEqual(self.ask("192.0.2.7", True), "http://192.0.2.7:8020")
+        self.assertIsNone(self.ask("192.0.2.7", False))
+        self.assertIsNone(self.ask("127.0.0.1", True))
+
+    def test_no_network(self):
+        with mock.patch.object(kiosk.socket, "socket", side_effect=OSError("unreachable")):
+            self.assertIsNone(kiosk.lan_address())
 
 
 if __name__ == "__main__":

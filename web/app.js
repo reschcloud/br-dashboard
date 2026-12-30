@@ -17,6 +17,7 @@ const SNOW_ROWS = 10; // the table of the stations has them all
 const DEFAULT_STATIONS = ["OTSC1", "MARI1", "WAAW2"]; // one per tile
 const INTERVALS = [5, 10, 20, 30, 60]; // seconds per webcam
 const SCROLL_PX_S = 6; // long bulletin text: slow enough to read along
+const CAM_CREDITS = "Gemeindealpe / NÖVOG, Feratel / wetter.com"; // of the webcams that every installation has
 const COOKIE_DAYS = 400; // the longest time browsers accept; renewed at every start
 const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const PROBLEM_ICONS = {
@@ -366,7 +367,7 @@ function drawWebcam() {
     return;
   }
   state.cam = cam.id;
-  const name = t(`cam.${cam.id}`);
+  const name = cam.name ?? t(`cam.${cam.id}`);
   if (oldCam(cam)) {
     $(".body", card).replaceChildren(alarm(cam.time), h("p", { class: "muted" }, name));
     return;
@@ -441,7 +442,7 @@ function drawSettings() {
     const status = part?.off ? t("off") : !part?.ok ? badge("err", "alert", t("failed"))
       : old ? badge("warn", "clock-alert-outline", `${t("state.old")} · ${when(part.time)}`)
         : badge("ok", "check-circle", `${t("state.ok")} · ${when(part.time)}`);
-    return h("li", { class: "row" }, h("span", {}, t(`source.${k}`)), h("span", { class: "badge" }, status));
+    return h("li", { class: "row" }, h("span", {}, k === "webcams" ? t("webcams") : t(`source.${k}`)), h("span", { class: "badge" }, status));
   })));
 }
 
@@ -509,7 +510,11 @@ function draw() {
     node.setAttribute("aria-label", t(node.dataset.label));
     if (node.tagName === "BUTTON") node.title = t(node.dataset.label);
   }
-  $("#credits").textContent = t("credits");
+  const hosts = [...new Set((state.snapshot?.webcams?.data ?? []).map((c) => c.source).filter(Boolean))];
+  $("#credits").textContent = t("credits", { cams: [CAM_CREDITS, ...hosts].join(", ") });
+  // Only on the screen of the device: everybody else has the address in the browser (ADR 0017).
+  const address = kiosk && params.get("address");
+  $("#address").textContent = address ? t("address", { url: address }) : "";
   $("#version").textContent = state.version ? t("version", { v: state.version }) : "";
   safely(drawState, "#state");
   safely(drawBulletin, "#bulletin");

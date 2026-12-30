@@ -34,6 +34,7 @@ TICK_S = 5
 SILENT_S = 210  # the page renews its title every 60 s
 NEW_PROFILE_AFTER = 3  # failures in a row
 GIVE_UP_AFTER = 6
+ADDRESS_ROUNDS = 6  # rounds with a new address in a row before a new browser shows it
 BAD_ROUNDS = 3  # rounds in a row in which sway does not answer
 NIGHT_HOUR = 4  # a fresh browser every night, against memory leaks
 NIGHT_MIN_AGE_S = 12 * 3600
@@ -74,12 +75,26 @@ def notify(text):
             s.send(text.encode())
 
 
-def server_up():
+def server_up(url=URL):
     try:
-        with urllib.request.urlopen(f"{URL}/healthz", timeout=5) as r:
+        with urllib.request.urlopen(f"{url}/healthz", timeout=5) as r:
             return r.status == 200
     except (OSError, http.client.HTTPException):
         return False
+
+
+def lan_address():
+    """The address for other devices, or None if they cannot open the dashboard (ADR 0017)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            # Sends nothing: it only asks the system which of its addresses it would use.
+            s.connect(("192.0.2.1", 9))
+            ip = s.getsockname()[0]
+    except OSError:  # no network
+        return None
+    url = f"http://{ip}:{urlsplit(URL).port or 80}"
+    # With BRD_BIND=127.0.0.1 nothing answers here.
+    return url if not ip.startswith("127.") and server_up(url) else None
 
 
 def setting(name, output):
@@ -88,8 +103,9 @@ def setting(name, output):
     return os.environ.get(f"BRD_KIOSK_{name}_{key}") or os.environ.get(f"BRD_KIOSK_{name}") or ""
 
 
-def page_url(output):
+def page_url(output, address=None):
     values = {k.lower(): setting(k, output) for k in ("LANG", "THEME", "STATIONS", "INTERVAL")}
+    values["address"] = address
     return f"{URL}/?" + urlencode({"kiosk": 1, **{k: v for k, v in values.items() if v}})
 
 
@@ -134,6 +150,8 @@ class Screen:
         self.title = None
         self.started = self.beat = 0.0
         self.adjusted = 0
+        self.address = None  # shown on the page
+        self.new_address = 0  # rounds in a row with another one
 
     def start(self):
         if self.failures == NEW_PROFILE_AFTER:
@@ -146,7 +164,7 @@ class Screen:
         self.show()
         self.process = subprocess.Popen(
             [browser, *FLAGS, f"--user-data-dir={self.profile}",
-             f"--disk-cache-dir={CACHE / f'browser-{self.name}'}", page_url(self.name)],
+             f"--disk-cache-dir={CACHE / f'browser-{self.name}'}", page_url(self.name, self.address)],
             start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.started = self.beat = time.monotonic()
         self.title = None
@@ -220,6 +238,7 @@ def tick(screens):
             log(f"{name}: screen disconnected")
             screens.pop(name).stop()
     up = None
+    address = lan_address()
     for name, output in connected.items():
         if name not in screens:
             log(f"{name}: screen connected")
@@ -241,11 +260,18 @@ def tick(screens):
             elif is_night(screen.started, now) and server_up():
                 log(f"{name}: fresh browser for the new day")
                 screen.stop()
+            else:
+                # Without a network the old address stays: a short failure must not disturb the picture.
+                screen.new_address = screen.new_address + 1 if address not in (None, screen.address) else 0
+                if screen.new_address >= ADDRESS_ROUNDS:
+                    log(f"{name}: new address {address}")
+                    screen.stop()
         if screen.failures >= GIVE_UP_AFTER:
             raise SystemExit(f"{name}: {screen.failures} failures in a row, new start of the display")
         if not screen.process:
             up = server_up() if up is None else up
             if up:
+                screen.address, screen.new_address = address or screen.address, 0
                 try:
                     screen.start()
                 except OSError as e:  # no browser, full disk

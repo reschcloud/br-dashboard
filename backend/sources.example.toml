@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Own sources for BR Dashboard. The app renews this example: do not edit it, copy it.
+#   1. cp data/sources.example.toml data/sources.toml
+#   2. Edit data/sources.toml.
+#   3. docker compose restart fetcher
+#   4. docker compose logs --tail 30 fetcher   (shows errors in the file)
+#
+# The operator is responsible for the rights to the data and images.
+
+# The entries in this part replace a built-in source. Remove the "#" only when an address changed
+# and there is no new release yet.
+#
+# Avalanche bulletin of Lower Austria, format CAAMLv6. {lang} becomes "de" and "en".
+#bulletin = "https://static.at-03.lawinen-warnung.eu/bulletins/latest/AT-03_{lang}_CAAMLv6.json"
+#
+# Station values in the format of lawinen.at. The page shows the stations within 20 km.
+#stations = ["https://lawinen.at/smet/noe/stations_noe.geojson", "https://lawinen.at/smet/stm/stations_stm.geojson"]
+
+# More webcams, at most 15: "name on the page" = "address of the image". They follow the webcams of
+# the Gemeindealpe, which the app finds by itself. The address must deliver a JPEG image, not a web
+# page or a video, and the server must send the time of the image (Last-Modified). Images older than
+# 2 hours are not shown.
+[webcams]
+#"My webcam" = "https://example.org/webcam.jpg"

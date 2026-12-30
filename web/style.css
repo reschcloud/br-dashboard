@@ -106,8 +106,9 @@ main { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var
 .card > header h2, dialog > header h2 { flex: 1 0 auto; }
 .body { display: flex; flex-direction: column; gap: 12px; }
 .scroll-x { overflow-x: auto; }
-footer { display: flex; justify-content: space-between; gap: 24px; padding: 4px 16px 16px; color: var(--muted); }
-footer #version { white-space: nowrap; }
+footer { display: flex; gap: 24px; padding: 4px 16px 16px; color: var(--muted); }
+footer #credits { flex: 1; }
+footer #version, footer #address { white-space: nowrap; }
 
 /* ---------------------------------------------------------------- Controls */
 

@@ -2,37 +2,52 @@
 # SPDX-License-Identifier: EUPL-1.2
 """The public sources: fetch, convert the units, return (data, time of the data)."""
 
+import hashlib
 import ipaddress
 import json
 import math
 import os
+import re
 import socket
 import time
+import tomllib
 import urllib.request
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from urllib.parse import urlsplit
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 LAT, LON = 47.8072, 15.2497  # Gemeindealpe summit
 RADIUS_KM = 20
 REGION = "AT-03-01-01"  # Ybbstaler Alpen
 
-BULLETIN = "https://static.at-03.lawinen-warnung.eu/bulletins/latest/AT-03_{}_CAAMLv6.json"
+BULLETIN = "https://static.at-03.lawinen-warnung.eu/bulletins/latest/AT-03_{lang}_CAAMLv6.json"
 STATIONS = [
     "https://lawinen.at/smet/noe/stations_noe.geojson",
     "https://lawinen.at/smet/stm/stations_stm.geojson",
 ]
+# The cameras of the Gemeindealpe come from this page, so that a change there needs no release.
+WEBCAM_PAGE = "https://www.gemeindealpe.at/webcams"
 GEMEINDEALPE = "https://kamerastream.noevog.at/media/Kamerastream/bbm/{}.jpg"
-WEBCAMS = {name: GEMEINDEALPE.format(name) for name in (
+# In use until the page has answered; web/i18n has names for them.
+KNOWN = {name: GEMEINDEALPE.format(name) for name in (
     "GipfelblickMittelstation_VGA", "PanoramaGipfelbahn_VGA", "PanoramaMittelstationVGA",
     "Terzerhaus_Panorama_VGA", "Terzerhaus_Terrasse_VGA", "Terzerhaus_Spielplatz_VGA",
     "Snowpark01_VGA", "Birkihang_VGA", "Talstation01_VGA",
 )}
 # Feratel camera 5008. Feratel itself does not serve its images to other sites.
-WEBCAMS["Huettenkogel"] = (
-    "https://cs3.wettercomassets.com/thumbnails/variants/5785fdbd76f98/1200_675.jpg")
+HUETTENKOGEL = {"Huettenkogel": (
+    "https://cs3.wettercomassets.com/thumbnails/variants/5785fdbd76f98/1200_675.jpg")}
+WEBCAMS = KNOWN | HUETTENKOGEL
+WEBCAM_LABELS = {}  # {id: {"name": …}} for new cameras, for own ones also "source": host
+OWN_WEBCAMS = {}  # from OWN_SOURCES
+OWN_SOURCES = "sources.toml"  # in data/, written by the operator (ADR 0018)
+EXAMPLE = Path(__file__).with_name("sources.example.toml")
+# All webcams must fit into STUCK_S of backend/__main__.py: two requests of DEADLINE_S each.
+MAX_FOUND, MAX_OWN, PARALLEL = 15, 15, 6
 # The webcam server answers script user agents with 403.
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"}
 
@@ -55,6 +70,80 @@ class Redirects(urllib.request.HTTPRedirectHandler):
 
 
 OPENER = urllib.request.build_opener(Redirects)
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def host(url):
+    """The host of a web address; ValueError for everything else."""
+    parts = urlsplit(url) if isinstance(url, str) else None
+    if not parts or parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("not a web address (https://…)")
+    return parts.hostname
+
+
+def configure(folder):
+    """Read data/sources.toml: more webcams, other bulletin or stations (ADR 0018).
+
+    An error in the file never stops the app: what cannot be used keeps the built-in source.
+    """
+    global BULLETIN, STATIONS
+    try:
+        # utf-8-sig: some editors put a mark at the start of the file
+        own = tomllib.loads((folder / OWN_SOURCES).read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as e:
+        log(f"FAILED  {OWN_SOURCES}: {e}; the built-in sources stay")
+        return
+    for key in own.keys() - {"bulletin", "stations", "webcams"}:
+        log(f"FAILED  {OWN_SOURCES}: unknown entry {key}")
+
+    if "bulletin" in own:
+        try:
+            host(own["bulletin"])
+            if "{lang}" not in own["bulletin"]:
+                raise ValueError("{lang} is missing")
+            BULLETIN = own["bulletin"]
+        except ValueError as e:
+            log(f"FAILED  {OWN_SOURCES}: bulletin: {e}; the built-in source stays")
+
+    if "stations" in own:
+        try:
+            if not isinstance(own["stations"], list) or not own["stations"]:
+                raise ValueError("not a list of web addresses")
+            for url in own["stations"]:
+                host(url)
+            STATIONS = own["stations"]
+        except ValueError as e:
+            log(f"FAILED  {OWN_SOURCES}: stations: {e}; the built-in sources stay")
+
+    webcams = own.get("webcams", {})
+    if not isinstance(webcams, dict):
+        log(f"FAILED  {OWN_SOURCES}: webcams: not a section [webcams]")
+        webcams = {}
+    for name, url in webcams.items():
+        try:
+            label = {"name": name, "source": host(url)}
+        except ValueError as e:
+            log(f"FAILED  {OWN_SOURCES}: webcam {name}: {e}")
+            continue
+        # The ID is a file name, and a new address must not inherit the image of the old one.
+        cam = "own_" + hashlib.sha256(url.encode()).hexdigest()[:16]
+        if len(OWN_WEBCAMS) == MAX_OWN and cam not in OWN_WEBCAMS:
+            log(f"FAILED  {OWN_SOURCES}: only the first {MAX_OWN} webcams are used")
+            break
+        OWN_WEBCAMS[cam], WEBCAM_LABELS[cam] = url, label
+    log(f"own     {OWN_SOURCES} is in use")
+
+
+def write_example(folder):
+    """Put the current template next to the file of the operator; write only after a change."""
+    path, content = folder / EXAMPLE.name, EXAMPLE.read_bytes()
+    if not path.exists() or path.read_bytes() != content:
+        write(path, content)
 
 
 def fetch(url):
@@ -174,7 +263,8 @@ def write(path, content):
 
 
 def get_bulletin(_old, _folder):
-    data = {lang: parse_bulletin(json.loads(fetch(BULLETIN.format(lang))[0])) for lang in ("de", "en")}
+    data = {lang: parse_bulletin(json.loads(fetch(BULLETIN.replace("{lang}", lang))[0]))
+            for lang in ("de", "en")}
     return data, data["de"]["published"]
 
 
@@ -195,27 +285,83 @@ def get_stations(_old, _folder):
     return stations, max(s["time"] for s in stations if s["time"])
 
 
+class Images(HTMLParser):
+    """The images of a web page as (address, text)."""
+
+    def __init__(self, html):
+        super().__init__()
+        self.found = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "img" and a.get("src"):
+            self.found.append((a["src"], (a.get("alt") or "").strip()))
+
+
+def parse_webcams(html):
+    """The cameras of the Gemeindealpe: ({id: address}, {id: name})."""
+    cams, names = {}, {}
+    for src, name in Images(html).found:
+        url = urlsplit(urljoin(WEBCAM_PAGE, src))
+        file = re.search(r"/kamerastream/(?:.*/)?([^/]+)\.jpe?g$", url.path, re.I)
+        # Only the server of the operator: the page also has logos and players of others.
+        if not file or url.scheme != "https" or not (url.hostname or "").endswith(".noevog.at"):
+            continue
+        cam = re.sub(r"\W", "_", file[1], flags=re.ASCII)  # a file name
+        cams[cam], names[cam] = url.geturl(), name or file[1]
+    if not cams:
+        raise ValueError("no webcam on the page")
+    # The known order first, new cameras after it.
+    order = sorted(cams, key=lambda c: list(KNOWN).index(c) if c in KNOWN else len(KNOWN))[:MAX_FOUND]
+    return {c: cams[c] for c in order}, {c: names[c] for c in order}
+
+
+def find_webcams():
+    """Renew WEBCAMS from the page of the operator; if that fails, the last list stays."""
+    global WEBCAMS
+    try:
+        cams, names = parse_webcams(fetch(WEBCAM_PAGE)[0].decode("utf-8", "replace"))
+    except Exception as e:
+        log(f"  list of webcams: {type(e).__name__}: {e}; the last list stays")
+        return
+    for cam in cams.keys() - WEBCAMS.keys():
+        log(f"  new webcam: {names[cam]}")
+    for cam in WEBCAMS.keys() - cams.keys() - HUETTENKOGEL.keys():
+        log(f"  webcam is gone: {cam}")
+    WEBCAM_LABELS.update({c: {"name": n} for c, n in names.items() if c not in KNOWN})
+    WEBCAMS = cams | HUETTENKOGEL
+
+
 def get_webcams(old, folder):
     """Write the images; a camera that fails keeps its previous image and time."""
+    find_webcams()
+    webcams = WEBCAMS | OWN_WEBCAMS
     before = {c["id"]: c["time"] for c in old or []}
 
     def one(name):
         path = folder / "webcams" / f"{name}.jpg"
+        label = WEBCAM_LABELS.get(name, {})
         try:
-            body, modified = fetch(WEBCAMS[name])
+            body, modified = fetch(webcams[name])
             if not modified:  # wetter.com: a newly made image has its time at the next request
-                body, modified = fetch(WEBCAMS[name])
-            if body[:2] != b"\xff\xd8" or not modified:
-                raise ValueError("not a JPEG with a time")
+                body, modified = fetch(webcams[name])
+            if body[:2] != b"\xff\xd8":
+                raise ValueError("not a JPEG image")
+            if not modified:  # the age is not known (ADR 0010)
+                raise ValueError("the server does not send the time of the image (Last-Modified)")
             if modified != before.get(name) or not path.exists():  # spare the SD card
                 write(path, body)
-            return True, {"id": name, "time": modified}
+            return True, {"id": name, "time": modified, **label}
         except Exception as e:
-            print(f"  webcam {name}: {type(e).__name__}: {e}", flush=True)
-            return False, {"id": name, "time": before.get(name) if path.exists() else None}
+            print(f"  webcam {label.get('name', name)}: {type(e).__name__}: {e}", flush=True)
+            return False, {"id": name, "time": before.get(name) if path.exists() else None, **label}
 
-    with ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(one, WEBCAMS))
+    with ThreadPoolExecutor(PARALLEL) as pool:
+        results = list(pool.map(one, webcams))
+    for path in (folder / "webcams").glob("*.jpg"):  # cameras that are gone
+        if path.stem not in webcams:
+            path.unlink()
     if not any(ok for ok, _ in results):
         raise ValueError("no webcam image")
     cams = [cam for _, cam in results]

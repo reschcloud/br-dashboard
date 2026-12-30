@@ -18,7 +18,7 @@ curl -fsSL https://raw.githubusercontent.com/reschcloud/br-dashboard/main/setup.
 ```
 
 Das Skript legt den Ordner `br-dashboard` und die Datei `.env` an, startet das neueste Release und
-zeigt die Adresse. Es fragt, ob andere Geräte im Netz das Dashboard öffnen dürfen (Vorgabe: nein).
+zeigt die Adresse. Es fragt, ob andere Geräte im Netz das Dashboard öffnen dürfen (Vorgabe: ja).
 Auf einem Raspberry Pi bietet es an, das Dashboard auf den angeschlossenen Bildschirmen zu zeigen.
 Danach `http://<server>:8020` öffnen, auf dem Gerät selbst `http://127.0.0.1:8020`.
 
@@ -53,6 +53,9 @@ Einstellungen der Seite (Einzelheiten: [Automatische Updates](#automatische-upda
   Webcam-Bilder nach 2 Stunden.
 - Anzeige auf jedem HDMI-Bildschirm des Raspberry Pi, behebt Störungen von selbst
 - Automatische Updates der App und Sicherheitsupdates des Systems in der Nacht, einzeln abschaltbar
+- Im Heimnetz auf anderen Geräten abrufbar, der Bildschirm am Gerät zeigt die Adresse
+- Zusätzliche Webcams über eine Textdatei
+- Telegram-Nachricht bei Problemen, zum Beispiel wenn eine Quelle oder ein Update ausfällt
 - Deutsch und Englisch, helle und dunkle Darstellung
 
 Der Browser speichert Stationen, Webcam-Wechsel und Sprache 400 Tage lang in Cookies und erneuert sie
@@ -72,6 +75,55 @@ Alle Einstellungen stehen in `.env`. [`.env.example`](.env.example) erklärt jed
 | `BRD_FETCH_BULLETIN` | `on` | Lagebericht: Abruf stündlich, öfter, sobald der nächste fällig ist |
 | `BRD_FETCH_STATIONS` | `on` | Stationswerte: Abruf alle 10 Minuten |
 | `BRD_FETCH_WEBCAMS` | `on` | Webcam-Bilder: Abruf alle 10 Minuten |
+| `BRD_TELEGRAM` | `on` | Telegram-Nachrichten; wirkt erst mit Token und Chat-ID |
+| `BRD_TELEGRAM_TOKEN` | leer | Token des Telegram-Bots, geheim halten |
+| `BRD_TELEGRAM_CHAT_IDS` | leer | Chat-IDs, durch Kommas getrennt |
+| `BRD_NAME` | leer | Name in den Nachrichten; leer: Name des Geräts |
+
+### Zugriff von anderen Geräten
+
+In `.env` `BRD_BIND=0.0.0.0` setzen und `docker compose up -d` ausführen. Andere Geräte im Netz öffnen
+das Dashboard dann unter `http://<IP-Adresse>:8020`. Die Bildschirme am Gerät zeigen diese Adresse unten
+rechts, sobald sie erreichbar ist.
+
+Die Verbindung ist nicht verschlüsselt und hat keine Anmeldung. Den Port nicht im Router für das Internet
+freigeben ([ADR 0017](docs/adr/0017-open-in-the-home-network.md)).
+
+### Telegram-Nachrichten bei Problemen
+
+1. In Telegram bei `@BotFather` mit `/newbot` einen Bot anlegen und den Token kopieren.
+2. Dem neuen Bot eine beliebige Nachricht senden. Sonst darf er nicht schreiben.
+3. Die eigene Chat-ID ermitteln, zum Beispiel mit dem Bot `@userinfobot`.
+4. In `.env` `BRD_TELEGRAM_TOKEN` und `BRD_TELEGRAM_CHAT_IDS` eintragen.
+5. Übernehmen und testen:
+
+```sh
+docker compose up -d
+docker compose exec fetcher python3 -m backend --test-telegram
+```
+
+Die App meldet veraltete oder fehlende Daten, fehlgeschlagene Updates, wenig Speicherplatz und einen
+nötigen Neustart. Jedes Problem meldet sie nach 30 Minuten einmal, sein Ende ebenso. Fällt das Gerät, der
+Strom oder das Internet aus, kommt keine Nachricht ([ADR 0019](docs/adr/0019-telegram-notifications.md)).
+
+### Zusätzliche Webcams
+
+Die Kameras der Gemeindealpe liest die App selbst von deren Webcam-Seite. Neue Kameras erscheinen, entfernte
+verschwinden. Weitere Webcams stehen in `data/sources.toml`. Updates ändern diese Datei nicht.
+
+1. Die Vorlage kopieren: `cp data/sources.example.toml data/sources.toml`
+2. In `data/sources.toml` unter `[webcams]` eine Zeile pro Webcam eintragen, höchstens 15.
+3. `docker compose restart fetcher` ausführen.
+4. Mit `docker compose logs --tail 30 fetcher` prüfen, ob alle Webcams funktionieren.
+
+```toml
+[webcams]
+"Name auf der Seite" = "https://example.org/webcam.jpg"
+```
+
+Die Adresse muss ein JPEG-Bild liefern, keine Webseite und kein Video. Der Server muss die Zeit des Bildes
+mitsenden (`Last-Modified`). Ohne sie ist das Alter unbekannt, und die Seite zeigt das Bild nicht. Gehört
+`data/` nicht dem eigenen Benutzer, `sudo` verwenden ([ADR 0018](docs/adr/0018-own-sources-file.md)).
 
 ## Betrieb
 
@@ -184,6 +236,7 @@ verantwortlich, die Nutzungsrechte einzuhalten:**
 
 - Die Bedingungen der Quellen lesen.
 - Wo nötig, eine Erlaubnis einholen.
+- Das gilt auch für eigene Quellen in `data/sources.toml`.
 - Quellen ausschalten, die nicht genutzt werden dürfen (`BRD_FETCH_…=off`).
 
 | Quelle | Anbieter | Bekannte Bedingungen |

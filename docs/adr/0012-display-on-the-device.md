@@ -1,6 +1,6 @@
 # 0012 – Das Gerät zeigt das Dashboard auf jedem angeschlossenen Bildschirm
 
-- Status: angenommen
+- Status: angenommen, ergänzt durch 0017
 - Datum: 2026-12-25
 
 ## Kontext

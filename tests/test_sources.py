@@ -77,7 +77,7 @@ class Bulletin(unittest.TestCase):
 class Webcams(unittest.TestCase):
     def fetch(self, answers, old=None):
         with tempfile.TemporaryDirectory() as tmp, mock.patch("builtins.print"), mock.patch.multiple(
-            sources, WEBCAMS={"A": "url"}, fetch=mock.Mock(side_effect=answers),
+            sources, WEBCAMS={"A": "url"}, find_webcams=mock.Mock(), fetch=mock.Mock(side_effect=answers),
         ):
             if old:
                 sources.write(Path(tmp) / "webcams" / "A.jpg", b"old")
@@ -93,12 +93,115 @@ class Webcams(unittest.TestCase):
 
     def test_one_camera_down_keeps_its_time(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch("builtins.print"), mock.patch.multiple(
-            sources, WEBCAMS={"A": "a", "B": "b"},
+            sources, WEBCAMS={"A": "a", "B": "b"}, find_webcams=mock.Mock(),
             fetch=lambda url: (b"\xff\xd8", "T2") if url == "a" else (b"<html>", "T2"),
         ):
             sources.write(Path(tmp) / "webcams" / "B.jpg", b"old")
             cams, time = sources.get_webcams([{"id": "B", "time": "T1"}], Path(tmp))
         self.assertEqual((cams, time), ([{"id": "A", "time": "T2"}, {"id": "B", "time": "T1"}], "T2"))
+
+
+class WebcamPage(unittest.TestCase):
+    """The list of cameras comes from the page of the operator (ADR 0018)."""
+
+    IMG = '<a href="x"><img alt="{}" src="{}"></a>'
+    HOST = "https://kamerastream.noevog.at/media/Kamerastream/bbm/"
+
+    def setUp(self):
+        for patch in (mock.patch.multiple(sources, WEBCAMS=sources.WEBCAMS, WEBCAM_LABELS={}),
+                      mock.patch.object(sources, "log")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_new_and_removed_cameras(self):
+        page = "".join(self.IMG.format(*x) for x in (
+            ("Neu &amp; gut", self.HOST + "Neue-Kamera.jpg"),
+            ("Talstation", self.HOST + "Talstation01_VGA.jpg"),
+            ("Logo", "/logo.jpg"), ("Fremd", "https://example.org/kamerastream/x.jpg"), ("", "")))
+        with mock.patch.object(sources, "fetch", return_value=(page.encode(), None)):
+            sources.find_webcams()
+        self.assertEqual(list(sources.WEBCAMS), ["Talstation01_VGA", "Neue_Kamera", "Huettenkogel"])
+        self.assertEqual(sources.WEBCAMS["Neue_Kamera"], self.HOST + "Neue-Kamera.jpg")
+        self.assertEqual(sources.WEBCAM_LABELS, {"Neue_Kamera": {"name": "Neu & gut"}})
+
+    def test_page_without_cameras_or_no_answer_keeps_the_last_list(self):
+        before = sources.WEBCAMS
+        for answer in ({"return_value": (b"<h1>Wartung</h1>", None)}, {"side_effect": OSError("down")}):
+            with mock.patch.object(sources, "fetch", **answer):
+                sources.find_webcams()
+            self.assertEqual(sources.WEBCAMS, before)
+
+    def test_own_cameras_are_added_and_images_of_removed_ones_deleted(self):
+        label = {"name": "Haus", "source": "example.org"}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
+            sources, WEBCAMS={"A": "a"}, OWN_WEBCAMS={"own_1": "b"}, WEBCAM_LABELS={"own_1": label},
+            find_webcams=mock.Mock(), fetch=lambda _: (b"\xff\xd8", "T"),
+        ):
+            sources.write(Path(tmp) / "webcams" / "gone.jpg", b"old")
+            cams, _ = sources.get_webcams(None, Path(tmp))
+            left = sorted(p.name for p in (Path(tmp) / "webcams").iterdir())
+        self.assertEqual(cams, [{"id": "A", "time": "T"}, {"id": "own_1", "time": "T", **label}])
+        self.assertEqual(left, ["A.jpg", "own_1.jpg"])
+
+
+class OwnSources(unittest.TestCase):
+    """data/sources.toml (ADR 0018)."""
+
+    def configure(self, content):
+        """The sources that are in use with this file, and the messages."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
+            sources, BULLETIN=sources.BULLETIN, STATIONS=sources.STATIONS, OWN_WEBCAMS={}, WEBCAM_LABELS={},
+        ), mock.patch.object(sources, "log") as log:
+            if content is not None:
+                (Path(tmp) / "sources.toml").write_bytes(content.encode())
+            sources.configure(Path(tmp))
+            messages = "\n".join(c.args[0] for c in log.call_args_list)
+            return (sources.BULLETIN, sources.STATIONS, sources.OWN_WEBCAMS, sources.WEBCAM_LABELS), messages
+
+    def test_without_the_file_and_with_a_broken_file_the_built_in_sources_stay(self):
+        built_in = (sources.BULLETIN, sources.STATIONS, {}, {})
+        self.assertEqual(self.configure(None), (built_in, ""))
+        for broken in ("[webcams", 'webcams = "https://example.org/a.jpg"', '[webcams]\nA = 5',
+                       'stations = "https://example.org"', "stations = [5]", 'bulletin = "https://example.org/"'):
+            found, messages = self.configure(broken)
+            self.assertEqual(found, built_in, broken)
+            self.assertIn("FAILED", messages, broken)
+
+    def test_own_webcams_in_their_order(self):
+        (_, _, cams, labels), messages = self.configure("""\ufeff[webcams]
+            "Zum Öffnen" = "http://192.168.1.9/z.jpg"
+            Falsch = "file:///etc/passwd"
+            A = "https://example.org/a.jpg?key=secret"
+        """)
+        self.assertEqual(list(cams.values()), ["http://192.168.1.9/z.jpg", "https://example.org/a.jpg?key=secret"])
+        self.assertEqual(list(labels.values()), [{"name": "Zum Öffnen", "source": "192.168.1.9"},
+                                                 {"name": "A", "source": "example.org"}])
+        for cam in cams:
+            self.assertRegex(cam, r"^\w+$")  # docker/nginx.conf serves only these names
+        self.assertIn("webcam Falsch", messages)
+        self.assertNotIn("secret", messages)
+
+    def test_number_of_webcams_is_limited(self):
+        lines = [f'"{i}" = "https://example.org/{i}.jpg"' for i in range(30)]
+        (_, _, cams, _), _ = self.configure("[webcams]\n" + "\n".join(lines))
+        self.assertEqual(len(cams), sources.MAX_OWN)
+
+    def test_example_changes_nothing_and_names_the_built_in_sources(self):
+        example = sources.EXAMPLE.read_text()
+        found, messages = self.configure(example)
+        self.assertEqual(found, (sources.BULLETIN, sources.STATIONS, {}, {}))
+        self.assertNotIn("FAILED", messages)
+        for url in (sources.BULLETIN, *sources.STATIONS):
+            self.assertIn(f'"{url}"', example)
+
+    def test_example_is_renewed_and_the_own_file_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "sources.toml").write_text("mine")
+            (folder / "sources.example.toml").write_text("old")
+            sources.write_example(folder)
+            self.assertEqual((folder / "sources.example.toml").read_bytes(), sources.EXAMPLE.read_bytes())
+            self.assertEqual((folder / "sources.toml").read_text(), "mine")
 
 
 if __name__ == "__main__":

@@ -49,7 +49,7 @@ hook_before_install() {      # install, before anything is written: e.g. check f
   esac
 }
 hook_configure_env() {       # install, after .env was created: ask for settings, more secrets
-  if confirm "Open the dashboard for other devices in the network? No: only this device can show it." n; then
+  if confirm "Open the dashboard for other devices in the network? There is no login. No: only this device can show it." y; then
     env_set BRD_BIND 0.0.0.0
   fi
 }

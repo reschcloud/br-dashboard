@@ -4,6 +4,7 @@
 
     python3 -m backend          run until stopped (the container "fetcher")
     python3 -m backend --once   fetch every source once (development)
+    python3 -m backend --test-telegram   send a test message (ADR 0019)
 """
 
 import os
@@ -15,7 +16,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from backend import api, sources
+from backend import api, sources, telegram
 
 DATA = Path(os.environ.get("BRD_DATA_DIR") or Path(__file__).resolve().parent.parent / "data")
 ALIVE = Path("/tmp/alive")  # read by the healthcheck in compose.yaml
@@ -110,7 +111,7 @@ def wait(seconds):
 
 def clean_up(folder):
     """Delete what no fetch overwrites: images of cameras that are gone or off, interrupted writes."""
-    keep = {f"{name}.jpg" for name in sources.WEBCAMS} if enabled("webcams") else set()
+    keep = {f"{name}.jpg" for name in sources.WEBCAMS | sources.OWN_WEBCAMS} if enabled("webcams") else set()
     for path in (*folder.glob("*.tmp"), *(folder / "webcams").glob("*")):
         if path.name not in keep and path.is_file():
             path.unlink()
@@ -135,6 +136,26 @@ def give_up(reason):
     """End at once, Docker starts the container again. A normal exit would wait for threads that hang."""
     log(f"FAILED  {reason}, restart")
     os._exit(1)
+
+
+def watch(store):
+    """Report problems by Telegram, if it is set up. Never disturbs the fetches."""
+    try:
+        settings = telegram.config()
+    except ValueError as e:
+        log(f"FAILED  Telegram: {e}")
+        return
+    if not settings:
+        return
+    log("on      Telegram")
+    watcher = telegram.Watch(settings, store, log)
+    while True:
+        try:
+            seconds = watcher.check()
+        except Exception as e:
+            log(f"FAILED  Telegram: {type(e).__name__}")  # the text could contain the token
+            seconds = telegram.CHECK_S
+        wait(seconds)
 
 
 def serve(store):
@@ -162,6 +183,7 @@ def serve(store):
             threads[-1].start()
         else:
             log(f"off     {name}")
+    threading.Thread(target=watch, args=(store,), name="telegram", daemon=True).start()
     while not stop.is_set():
         for name, since in list(started.items()):
             if time.monotonic() - since > STUCK_S:
@@ -175,6 +197,8 @@ def serve(store):
 
 
 def main(args):
+    if args == ["--test-telegram"]:  # next to the running fetcher: do not touch data/
+        return telegram.test()
     DATA.mkdir(parents=True, exist_ok=True)
     drop_privileges(DATA)
     os.umask(0o022)
@@ -182,8 +206,10 @@ def main(args):
         DATA.chmod(0o755)  # nginx reads the files as another user
     except PermissionError:
         log(f"cannot change the mode of {DATA}; the web server must be able to read it")
+    sources.configure(DATA)  # before clean_up(), which keeps the images of these webcams
     try:
         clean_up(DATA)
+        sources.write_example(DATA)
     except OSError as e:
         log(f"FAILED  cleaning up: {e}")
     store = Store(DATA)
