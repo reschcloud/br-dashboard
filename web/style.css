@@ -6,6 +6,7 @@
 :root {
   --fs: 15px;
   --fs-key: 30px; /* key figures only, ADR 0005 */
+  --fs-fine: 10px; /* credits and version only, ADR 0020 */
   --fw: 600;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --radius: 14px;
@@ -98,17 +99,21 @@ tr.old td { color: var(--muted); }
 
 /* ---------------------------------------------------------------- Layout */
 
-.top { display: flex; align-items: center; gap: 16px; padding: 10px 16px 0; min-height: 50px; }
-.top h1 { flex: 1; }
 main { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--gap); padding: 10px 16px; }
 .card { grid-column: span 2; background: var(--surface); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
 .card > header, dialog > header { display: flex; align-items: center; gap: 8px; min-height: var(--ctl-h); margin-bottom: 6px; }
 .card > header h2, dialog > header h2 { flex: 1 0 auto; }
 .body { display: flex; flex-direction: column; gap: 12px; }
 .scroll-x { overflow-x: auto; }
-footer { display: flex; gap: 24px; padding: 4px 16px 16px; color: var(--muted); }
-footer #credits { flex: 1; }
-footer #version, footer #address { white-space: nowrap; }
+/* The only bar of the page: name or logo, state, credits, address, settings (ADR 0020). */
+footer { display: flex; align-items: center; gap: 4px 20px; padding: 0 16px 10px; color: var(--muted); }
+footer h1 { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; color: var(--text); }
+#logo { display: block; width: auto; height: 32px; max-width: 280px; object-fit: contain; object-position: left; }
+#state { flex: none; color: var(--text); }
+#credits { flex: 1; }
+#credits, #version { font-size: var(--fs-fine); line-height: 1.3; }
+#version, #address { white-space: nowrap; }
+#address { margin-left: auto; }
 
 /* ---------------------------------------------------------------- Controls */
 
@@ -173,6 +178,9 @@ tbody tr { border-top: 1px solid var(--line); }
 tr[aria-current] td { font-weight: var(--fw); }
 .name .icon { margin: 0; }
 .bars tbody tr { border: 0; }
+:root:not([data-wide]) .bars tbody tr:nth-child(n + 11) { display: none; } /* the other table has them all */
+.bars th { white-space: nowrap; line-height: 1.25; }
+.unit { display: block; font-size: 12px; }
 .bars td { padding-top: 3px; padding-bottom: 3px; }
 .bars .name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .track { width: 45%; }
@@ -196,13 +204,13 @@ dialog h3 { margin: 14px 0 4px; }
 #stations { grid-column: span 6; }
 #snow, #webcam { align-self: start; }
 
-/* Wall display: everything on one screen, nobody scrolls. The page is always 16:9 or 9:16;
-   fitPage() sets data-wall and scales the page to the window (ADR 0009). */
+/* Wall display: everything on one screen, nobody scrolls. fitPage() sets data-wall, data-wide and
+   the size of the page (ADR 0021). */
 :root[data-wall] {
   & { display: grid; height: 100%; overflow: hidden; background: var(--bg); }
   body { display: flex; flex-direction: column; margin: auto; }
-  main { flex: 1; min-height: 0; padding-bottom: 6px; grid-template-columns: repeat(12, minmax(0, 1fr)); }
-  footer { padding-bottom: 8px; }
+  main { flex: 1; min-height: 0; padding-bottom: 4px; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  footer { padding-bottom: 4px; }
   .card { display: flex; flex-direction: column; grid-column: span 4; padding-top: 8px; padding-bottom: 10px; }
   .card > .body { flex: 1; min-height: 0; }
   #snow, #webcam { align-self: stretch; }
@@ -214,12 +222,15 @@ dialog h3 { margin: 14px 0 4px; }
   .cam img { flex: 1; min-height: 0; aspect-ratio: auto; background: none; }
   .figures { gap: 4px 12px; }
   #bulletin .problems { flex-direction: column; margin-left: 40px; }
-  #stations .name { max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The names take what the values leave, so that no column is cut off. */
+  #stations .name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #stations th { white-space: nowrap; line-height: 1.25; }
   #snow table { line-height: 1.2; }
   #snow td { padding-top: 2px; padding-bottom: 2px; }
 }
 :root[data-wall="landscape"] {
-  body { width: 1920px; height: 1080px; }
+  .bars .unit { display: inline; } /* leaves more height for the webcam */
+  .figures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   main { grid-template-rows: auto minmax(0, 1fr) auto; }
   .tile { min-height: 220px; }
   #bulletin { grid-area: 2 / 1 / span 2 / span 4; }
@@ -227,13 +238,29 @@ dialog h3 { margin: 14px 0 4px; }
   #snow { grid-area: 3 / 5 / auto / span 4; }
   #stations { grid-area: 2 / 9 / span 2 / span 4; }
 }
+/* For example 21:9: one row of four cards, the webcam gets the most space. */
+:root[data-wide] {
+  main { grid-template-rows: auto minmax(0, 1fr); }
+  #bulletin { grid-area: 2 / 1 / auto / span 3; }
+  #webcam { grid-area: 2 / 4 / auto / span 4; }
+  #snow { grid-area: 2 / 8 / auto / span 2; }
+  #stations { grid-area: 2 / 10 / auto / span 3; }
+  #snow td { padding-top: 5px; padding-bottom: 5px; }
+  .bars .unit { display: block; }
+  .bars th:nth-child(2), .bars td:nth-child(2) { display: none; }
+  .bars .name { max-width: 150px; }
+  .track { width: 40%; }
+}
 :root[data-wall="portrait"] {
-  body { width: 1080px; height: 1920px; }
   main { grid-template-rows: auto minmax(0, 1fr) auto auto; }
   #bulletin { grid-area: 2 / 1 / auto / span 12; }
   #webcam { grid-area: 3 / 1 / auto / span 6; }
   #snow { grid-area: 3 / 7 / auto / span 6; }
   #stations { grid-area: 4 / 1 / auto / span 12; }
+  footer { flex-wrap: wrap; }
+  #credits { flex: 1 0 100%; order: 1; }
+  #version { margin-left: auto; }
+  #address:not(:empty) + #version { margin-left: 0; }
   .roll > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px; }
   .tile { min-height: 347px; }
   .danger > ul:not(.problems) { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px 28px; }
@@ -242,16 +269,17 @@ dialog h3 { margin: 14px 0 4px; }
   .cam { contain: size; contain-intrinsic-height: 340px; } /* the snow table sets the height of the row */
   #stations table { line-height: 1.2; }
   #stations td { padding-top: 3px; padding-bottom: 3px; }
-  #stations .name { max-width: 340px; }
 }
 @media (max-width: 760px) {
   :root:not([data-wall]) {
-    .top, main, footer { padding-left: 10px; padding-right: 10px; }
+    main, footer { padding-left: 10px; padding-right: 10px; }
     .card.tile, #bulletin, #webcam, #snow, #stations { grid-column: span 6; }
     #bulletin { grid-row: auto; }
     .bars th:nth-child(2), .bars td:nth-child(2) { display: none; }
     .bars .name { max-width: 150px; }
     .track { width: 40%; }
-    footer { flex-direction: column; gap: 4px; }
+    footer { flex-wrap: wrap; }
+    #credits { flex: 1 0 100%; order: 1; }
+    #version { margin-left: auto; }
   }
 }

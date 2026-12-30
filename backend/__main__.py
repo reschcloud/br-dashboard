@@ -28,6 +28,7 @@ RETRY_S = 30  # after a failure; doubles up to the normal interval
 STUCK_S = 900  # one fetch takes this long: end the process, Docker starts it again
 MIN_FREE = 50 * 1024 * 1024
 NGINX_UID = 101
+LOGOS = ("logo.svg", "logo.png", "logo.webp", "logo.jpg")  # in data/, the first one counts
 # Goes on while the computer is suspended; time.sleep() and time.monotonic() stand still.
 CLOCK = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
 
@@ -41,6 +42,17 @@ def enabled(name):
     return value.strip().lower() not in ("off", "0", "false", "no")
 
 
+def find_logo(folder):
+    """The address of the operator's logo on the page, or None (ADR 0020); docker/nginx.conf serves it."""
+    for name in LOGOS:
+        try:
+            # The time makes a new address after a change.
+            return f"data/{name}?t={int((folder / name).stat().st_mtime)}"
+        except OSError:
+            continue
+    return None
+
+
 class Store:
     """The content of snapshot.json; written again after every fetch.
 
@@ -51,12 +63,14 @@ class Store:
     def __init__(self, folder):
         self.folder = folder
         self.lock = threading.Lock()
-        self.snapshot = {"generated": None}
+        # The name of the installation; without one the page shows the name of the place.
+        self.snapshot = {"generated": None, "name": os.environ.get("BRD_NAME", "").strip() or None}
         for name in SOURCES:
             self.snapshot[name] = {"ok": False, "time": None, "data": None} if enabled(name) else {
                 "ok": True, "off": True, "time": None, "data": None}
 
     def write(self):
+        self.snapshot["logo"] = find_logo(self.folder)
         sources.write(self.folder / "snapshot.json", self.snapshot)
 
     def succeeded(self, name, data, moment):

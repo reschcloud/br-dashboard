@@ -46,8 +46,9 @@ WEBCAM_LABELS = {}  # {id: {"name": …}} for new cameras, for own ones also "so
 OWN_WEBCAMS = {}  # from OWN_SOURCES
 OWN_SOURCES = "sources.toml"  # in data/, written by the operator (ADR 0018)
 EXAMPLE = Path(__file__).with_name("sources.example.toml")
-# All webcams must fit into STUCK_S of backend/__main__.py: two requests of DEADLINE_S each.
+# All webcams must fit into STUCK_S of backend/__main__.py: up to three requests each.
 MAX_FOUND, MAX_OWN, PARALLEL = 15, 15, 6
+UPLOAD_S = 10
 # The webcam server answers script user agents with 403.
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"}
 
@@ -345,6 +346,9 @@ def get_webcams(old, folder):
         try:
             body, modified = fetch(webcams[name])
             if not modified:  # wetter.com: a newly made image has its time at the next request
+                body, modified = fetch(webcams[name])
+            if body[:2] != b"\xff\xd8":  # the camera is just uploading a new image
+                time.sleep(UPLOAD_S)
                 body, modified = fetch(webcams[name])
             if body[:2] != b"\xff\xd8":
                 raise ValueError("not a JPEG image")

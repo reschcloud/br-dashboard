@@ -13,7 +13,6 @@ const OLD_CAM_H = 2;
 // data counts as old. The bulletin may carry the time of its planned publication.
 const AHEAD_H = 0.25;
 const AHEAD_BULLETIN_H = 3;
-const SNOW_ROWS = 10; // the table of the stations has them all
 const DEFAULT_STATIONS = ["OTSC1", "MARI1", "WAAW2"]; // one per tile
 const INTERVALS = [5, 10, 20, 30, 60]; // seconds per webcam
 const SCROLL_PX_S = 6; // long bulletin text: slow enough to read along
@@ -331,16 +330,19 @@ function drawTiles() {
   $$(".tile").forEach(drawTile);
 }
 
+/** Head of a column: the name and, smaller, the unit. */
+const column = (label, unit, cls = "num") => h("th", { class: cls }, label, " ", h("span", { class: "unit" }, unit));
+
 function drawSnow() {
   const s = section($("#snow"), "stations");
   if (!s) return;
   const list = s.data.filter((x) => x.snow !== null).map((x) => (stale(x) ? withoutValues(x) : x))
-    .sort((a, b) => (b.snow ?? -1) - (a.snow ?? -1)).slice(0, SNOW_ROWS);
+    .sort((a, b) => (b.snow ?? -1) - (a.snow ?? -1)); // style.css limits the rows
   const max = Math.max(50, ...list.map((x) => x.snow ?? 0));
   s.body.append(h("table", { class: "bars" },
     h("thead", {}, h("tr", {},
-      h("th", {}, t("station")), h("th", { class: "num" }, "m"),
-      h("th", {}, `${t("snow")} (cm)`), h("th", { class: "num" }, "+24\u00a0h"))),
+      h("th", {}, t("station")), column(t("altitude"), "m"),
+      column(t("snow"), "cm", ""), column(t("newSnow"), "24\u00a0h"))),
     h("tbody", {}, list.map((x) => {
       const bar = h("span", { class: "bar" });
       bar.style.width = `${(x.snow / max) * 100}%`;
@@ -411,8 +413,8 @@ function drawStations() {
   const num = (...x) => h("td", { class: "num" }, value(...x));
   s.body.append(h("table", {},
     h("thead", {}, h("tr", {}, h("th", {}, t("station")),
-      [`${t("altitude")} (m)`, "km", "°C", `${t("wind")} (km/h)`, `${t("gust")} (km/h)`, `${t("snow")} (cm)`]
-        .map((x) => h("th", { class: "num" }, x)))),
+      column(t("altitude"), "m"), column(t("distance"), "km"), column(t("tempShort"), "°C"),
+      column(t("wind"), "km/h"), column(t("gust"), "km/h"), column(t("snow"), "cm"))),
     h("tbody", {}, s.data.map((x) => (stale(x) ? withoutValues(x) : x)).map((x) => h("tr", { class: stale(x) ? "old" : "", "aria-current": shown.includes(x.id) ? "true" : null },
       h("td", { class: "name" }, stale(x) ? alarmTag(x) : null, x.name),
       num(x.altitude), num(x.distance, "", 1), num(x.temp, "", 1), num(x.wind), num(x.gust), num(x.snow))))));
@@ -503,6 +505,11 @@ function safely(drawing, selector) {
   }
 }
 
+function hideLogo() {
+  $("#logo").hidden = true;
+  $("#logo").removeAttribute("src");
+}
+
 function draw() {
   document.documentElement.lang = state.lang;
   for (const node of $$("[data-t]")) node.textContent = t(node.dataset.t);
@@ -510,6 +517,11 @@ function draw() {
     node.setAttribute("aria-label", t(node.dataset.label));
     if (node.tagName === "BUTTON") node.title = t(node.dataset.label);
   }
+  $("#name").textContent = state.snapshot?.name ?? t("place"); // BRD_NAME (ADR 0020)
+  const logo = $("#logo");
+  const file = state.snapshot?.logo; // of the operator (ADR 0020)
+  if (!file) hideLogo();
+  else if (logo.getAttribute("src") !== file) logo.src = file;
   const hosts = [...new Set((state.snapshot?.webcams?.data ?? []).map((c) => c.source).filter(Boolean))];
   $("#credits").textContent = t("credits", { cams: [CAM_CREDITS, ...hosts].join(", ") });
   // Only on the screen of the device: everybody else has the address in the browser (ADR 0017).
@@ -557,6 +569,8 @@ async function refresh() {
   if (kiosk) document.title = `BR Dashboard · ${clock(Date.now())}`; // kiosk/kiosk.py watches it
 }
 
+$("#logo").addEventListener("load", (e) => { e.target.hidden = false; });
+$("#logo").addEventListener("error", hideLogo);
 for (const node of $$("[data-icon]")) node.append(icon(node.dataset.icon));
 $$(".tile").forEach((card, i) => $("select", card).addEventListener("change", (e) => {
   state.stations[i] = e.target.value;
@@ -589,16 +603,26 @@ async function start() {
   await refresh();
 }
 
-/** Wall display: the page is always 1920 × 1080 or 1080 × 1920, scaled to the window (ADR 0009). */
+/**
+ * Wall display: everything on one screen, whatever its shape (ADR 0021). The page gets at least the
+ * space of BASE and is scaled so that it fills the window; smaller windows scroll and are not scaled.
+ */
+const BASE = { landscape: [1920, 1080], portrait: [1080, 1920] };
+const WIDE = 2.2; // width : height from which the cards stand in four columns, for example 21:9
 const landscape = matchMedia("(min-width: 1500px) and (min-height: 850px) and (orientation: landscape)");
 const portrait = matchMedia("(min-width: 850px) and (min-height: 1500px) and (orientation: portrait)");
 function fitPage() {
+  const root = document.documentElement;
   const upright = kiosk ? innerHeight > innerWidth : portrait.matches;
-  const wall = kiosk || upright || landscape.matches;
-  const [width, height] = upright ? [1080, 1920] : [1920, 1080];
-  if (wall) document.documentElement.dataset.wall = upright ? "portrait" : "landscape";
-  else delete document.documentElement.dataset.wall;
-  document.body.style.zoom = wall ? Math.min(innerWidth / width, innerHeight / height) : "";
+  const wall = !(kiosk || upright || landscape.matches) ? "" : upright ? "portrait" : "landscape";
+  const [width, height] = BASE[wall] ?? [];
+  const zoom = wall ? Math.min(innerWidth / width, innerHeight / height) : 1;
+  if (wall) root.dataset.wall = wall;
+  else delete root.dataset.wall;
+  root.toggleAttribute("data-wide", wall === "landscape" && innerWidth / innerHeight >= WIDE);
+  Object.assign(document.body.style, wall
+    ? { zoom, width: `${innerWidth / zoom}px`, height: `${innerHeight / zoom}px` }
+    : { zoom: "", width: "", height: "" });
   scrollReport();
 }
 window.addEventListener("resize", fitPage);

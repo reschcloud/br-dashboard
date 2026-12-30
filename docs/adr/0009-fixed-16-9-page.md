@@ -1,6 +1,6 @@
 # 0009 – Festes Seitenformat 16:9 oder 9:16 auf dem Wandbildschirm
 
-- Status: angenommen
+- Status: ersetzt durch 0021
 - Datum: 2026-12-25
 
 ## Kontext

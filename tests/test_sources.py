@@ -87,6 +87,11 @@ class Webcams(unittest.TestCase):
         answers = [(b"\xff\xd8", None), (b"\xff\xd8", "T")]
         self.assertEqual(self.fetch(answers), ([{"id": "A", "time": "T"}], "T"))
 
+    def test_second_try_while_the_camera_uploads(self):
+        with mock.patch.object(sources, "UPLOAD_S", 0):
+            cams, _ = self.fetch([(b"", "T1"), (b"\xff\xd8", "T2")])
+        self.assertEqual(cams, [{"id": "A", "time": "T2"}])
+
     def test_all_cameras_down_is_a_failure(self):
         with self.assertRaises(ValueError):
             self.fetch([OSError("down")])
@@ -94,7 +99,7 @@ class Webcams(unittest.TestCase):
     def test_one_camera_down_keeps_its_time(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch("builtins.print"), mock.patch.multiple(
             sources, WEBCAMS={"A": "a", "B": "b"}, find_webcams=mock.Mock(),
-            fetch=lambda url: (b"\xff\xd8", "T2") if url == "a" else (b"<html>", "T2"),
+            UPLOAD_S=0, fetch=lambda url: (b"\xff\xd8", "T2") if url == "a" else (b"<html>", "T2"),
         ):
             sources.write(Path(tmp) / "webcams" / "B.jpg", b"old")
             cams, time = sources.get_webcams([{"id": "B", "time": "T1"}], Path(tmp))

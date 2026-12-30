@@ -41,6 +41,22 @@ class Fetches(unittest.TestCase):
         backend.Store(self.folder).write()
         self.assertEqual(self.read()["stations"], {"ok": False, "time": None, "data": None})
 
+    def test_name_of_the_installation(self):
+        for value, name in (("", None), (" Hütte ", "Hütte")):
+            with mock.patch.dict(os.environ, BRD_NAME=value):
+                backend.Store(self.folder).write()
+            self.assertEqual(self.read()["name"], name)
+
+    def test_logo_of_the_operator(self):
+        backend.Store(self.folder).write()
+        self.assertIsNone(self.read()["logo"])
+        for name in ("logo.jpg", "logo.svg"):  # the first one of the list counts
+            (self.folder / name).touch()
+            os.utime(self.folder / name, (5, 5))
+            backend.clean_up(self.folder)
+            backend.Store(self.folder).write()
+            self.assertEqual(self.read()["logo"], f"data/{name}?t=5")
+
     def test_value_that_is_not_json_does_not_end_the_loop(self):
         store = backend.Store(self.folder)
         with mock.patch.dict(backend.SOURCES, stations=lambda *_: ([float("nan")], "T")):

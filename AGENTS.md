@@ -63,7 +63,8 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
 ## Invariants and pitfalls
 
 - The app runs unattended (ADR 0007): nothing may need a click, a hover or scrolling at
-  1920 × 1080 and 1080 × 1920; the page has one of these sizes and is scaled to the window (ADR 0009). The page recovers by itself after a server failure and reloads after an update.
+  16:9, 19:9, 21:9 and 9:16; the page fills the window and has at least the space of 1920 × 1080 or
+  1080 × 1920 (ADR 0021). The page recovers by itself after a server failure and reloads after an update.
 - Wait with `wait()` in `backend/__main__.py`, not with a long `time.sleep()`: it stands still while
   the computer is suspended.
 - Automatic updates are on by default: an explicit exception from STANDARD.md section 4 (ADR 0014).
@@ -83,7 +84,7 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
 - The NÖVOG webcam server answers script user agents with 403. Feratel does not serve its images
   to other sites; the Hüttenkogel image comes from wetter.com.
 - Times are shown in Europe/Vienna, whatever the time zone of the device is.
-- The wall layout hangs on `data-wall` (set by `fitPage()`), not on media queries.
+- The wall layout hangs on `data-wall` and `data-wide` (set by `fitPage()`), not on media queries.
 - `setup.sh` follows the project template; only the configuration section, the `kiosk` and `autoupdate`
   commands, the clean-up (ADR 0014) and the small additions listed in ADR 0012 differ.
 - The CSP forbids inline scripts and `style` attributes in markup; set styles through the DOM.
@@ -102,7 +103,7 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
 `tests/` covers the converters, the behavior when a source fails, the automatic update of `setup.sh`
 (with stand-ins for Docker), and the dictionaries (same
 keys, used keys and icons exist). No test uses the network. The page itself has no automated
-test: check it in a browser at 1920 × 1080 and 1080 × 1920, in both themes, both languages and at 390 px width.
+test: check it in a browser at 1920 × 1080, 2280 × 1080 (19:9), 2520 × 1080 (21:9) and 1080 × 1920, in both themes, both languages and at 390 px width.
 
 ## Release
 

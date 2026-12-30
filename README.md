@@ -43,7 +43,7 @@ Einstellungen der Seite (Einzelheiten: [Automatische Updates](#automatische-upda
 
 ## Funktionen
 
-- Betrieb ohne Bedienung: eine Seite in 16:9 oder 9:16 ohne Scrollen, jede Minute auf dem neuesten Stand
+- Betrieb ohne Bedienung: eine Seite ohne Scrollen, quer (auch 21:9) oder hochkant, jede Minute auf dem neuesten Stand
 - Lagebericht für die Ybbstaler Alpen: Gefahrenstufen, Probleme, Expositionen und der volle Text. Ein
   langer Text läuft auf dem Infoscreen langsam und endlos um.
 - 3 gleiche Kacheln mit den aktuellen Werten beliebiger Stationen im Umkreis von 20 km
@@ -72,13 +72,13 @@ Alle Einstellungen stehen in `.env`. [`.env.example`](.env.example) erklärt jed
 | `BRD_VERSION` | setzt `setup.sh` | installiertes Release |
 | `BRD_PORT` | `8020` | veröffentlichter Port |
 | `BRD_BIND` | `127.0.0.1` | veröffentlichte Adresse; `0.0.0.0` öffnet die App für das Netz |
+| `BRD_NAME` | leer | Name der Installation auf der Seite und in Telegram-Nachrichten; leer: Ortsname auf der Seite, Gerätename in Nachrichten |
 | `BRD_FETCH_BULLETIN` | `on` | Lagebericht: Abruf stündlich, öfter, sobald der nächste fällig ist |
 | `BRD_FETCH_STATIONS` | `on` | Stationswerte: Abruf alle 10 Minuten |
 | `BRD_FETCH_WEBCAMS` | `on` | Webcam-Bilder: Abruf alle 10 Minuten |
 | `BRD_TELEGRAM` | `on` | Telegram-Nachrichten; wirkt erst mit Token und Chat-ID |
 | `BRD_TELEGRAM_TOKEN` | leer | Token des Telegram-Bots, geheim halten |
 | `BRD_TELEGRAM_CHAT_IDS` | leer | Chat-IDs, durch Kommas getrennt |
-| `BRD_NAME` | leer | Name in den Nachrichten; leer: Name des Geräts |
 
 ### Zugriff von anderen Geräten
 
@@ -105,6 +105,13 @@ docker compose exec fetcher python3 -m backend --test-telegram
 Die App meldet veraltete oder fehlende Daten, fehlgeschlagene Updates, wenig Speicherplatz und einen
 nötigen Neustart. Jedes Problem meldet sie nach 30 Minuten einmal, sein Ende ebenso. Fällt das Gerät, der
 Strom oder das Internet aus, kommt keine Nachricht ([ADR 0019](docs/adr/0019-telegram-notifications.md)).
+
+### Eigenes Logo
+
+Das Logo als `logo.svg`, `logo.png`, `logo.webp` oder `logo.jpg` in den Ordner `data/` legen. Es steht
+spätestens nach 10 Minuten unten links vor dem Namen. Die Höhe ist 32 px, die Breite höchstens 280 px. Das
+Logo muss auf hellem oder dunklem Grund lesbar sein, je nach Darstellung. Ohne die Datei steht dort nur
+der Name ([ADR 0020](docs/adr/0020-one-bar-and-own-logo.md)).
 
 ### Zusätzliche Webcams
 
