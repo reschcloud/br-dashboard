@@ -124,6 +124,14 @@ class Watch(unittest.TestCase):
         self.store.snapshot["bulletin"] = {"off": True, "time": None, "data": None}
         self.assertEqual(self.later(), [])
 
+    def test_only_the_sources_of_the_season(self):
+        self.store.snapshot |= {"season": "winter", "warnings": {"time": None, "data": None}}
+        self.assertEqual(self.later(), [])
+        self.store.snapshot |= {"season": "summer", "bulletin": {"time": ago(90), "data": {"de": {}}}}
+        self.assertEqual(self.later(), [("error", "Weather warnings: no data")])
+        self.store.snapshot["warnings"] = {"time": ago(0), "data": {"list": []}}  # no warning is data
+        self.assertEqual(self.later(), [("ok", "Weather warnings: current again")])
+
     def test_disk_and_updates(self):
         self.free = 100 * 1024 ** 2
         report = {"time": "2100-01-01T00:00:00Z", "result": "failed", "version": "1.2.3"}

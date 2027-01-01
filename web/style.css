@@ -33,7 +33,11 @@
   --warn-text: #ffb454;
   --err-text: #ff8a8a;
   --bar: #00a888;
+  --rain: #4a86cf;
   --alarm: #c62828; /* old data; white text, the same in both themes */
+  /* color scales (ADR 0023): cold to warm, light to strong wind */
+  --t0: #a6d0ff; --t1: #6aa9f0; --t2: #4a86cf; --t3: #3f6290; --t4: #5f6167; --t5: #8a5a38; --t6: #c9743a; --t7: #f29a55; --t8: #ffc79e;
+  --w0: #4a4466; --w1: #63568f; --w2: #7f6cbd; --w3: #9f8ae2; --w4: #bfacf8; --w5: #e3daff;
   /* European avalanche danger scale: fixed colors, the same in both themes */
   --dl1: #ccff66;
   --dl2: #ffff00;
@@ -61,6 +65,10 @@
   --warn-text: #9a5b00;
   --err-text: #c62828;
   --bar: #00b894;
+  --rain: #3578c8;
+  /* color scales (ADR 0023): cold to warm, light to strong wind */
+  --t0: #174f96; --t1: #3578c8; --t2: #6da3e0; --t3: #a9c8ee; --t4: #b4b6ba; --t5: #f0b27a; --t6: #e8894a; --t7: #d0601f; --t8: #98400f;
+  --w0: #d5cbef; --w1: #bba9e4; --w2: #9a80d6; --w3: #7a58c4; --w4: #5a35a6; --w5: #3b1a7d;
   --dl-edge: rgba(0, 0, 0, .35); /* yellow needs an edge on white */
 }
 
@@ -144,6 +152,12 @@ option { background: var(--surface); color: var(--text); }
 .dl3 { background: var(--dl3); fill: var(--dl3); }
 .dl4 { background: var(--dl4); fill: var(--dl4); }
 .dl5 { background: var(--dl5); fill: var(--dl5); }
+/* Weather warnings: yellow, orange, red as on the danger scale. */
+.wl1 { background: var(--dl2); }
+.wl2 { background: var(--dl3); }
+.wl3 { background: var(--dl4); }
+.calm { font-size: var(--fs-key); }
+.points { margin: 0; padding-left: 18px; max-width: 60ch; }
 .danger { display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; }
 .mountain { width: 116px; flex: none; stroke: var(--dl-edge); stroke-width: 1; }
 .mountain .dl5 { stroke: var(--dl5-edge); }
@@ -153,7 +167,7 @@ option { background: var(--surface); color: var(--text); }
 .rating { display: flex; align-items: center; gap: 12px; }
 .rating + .rating { margin-top: 10px; }
 .rating div { line-height: 1.3; }
-#bulletin .body > p:not(.alarm), .report p { max-width: 60ch; } /* about 70 characters: 45 to 75 read best */
+#bulletin .body > p:not(.alarm, .calm), .report p { max-width: 60ch; } /* about 70 characters: 45 to 75 read best */
 .roll > div { display: flex; flex-direction: column; gap: 12px; }
 .problems { display: flex; flex-wrap: wrap; margin-left: 20px; gap: 10px 28px; }
 .problems li { display: flex; align-items: center; gap: 10px; }
@@ -168,6 +182,25 @@ option { background: var(--surface); color: var(--text); }
 .figure .with-icon { white-space: nowrap; }
 .key-value { font-size: var(--fs-key); font-weight: var(--fw); line-height: 1.25; white-space: nowrap; }
 .key-value small { font-size: var(--fs); font-weight: 400; color: var(--muted); }
+
+/* Color scales: a mark next to the value, the number keeps the color of the text (ADR 0023). */
+.t0 { --mark: var(--t0); }
+.t1 { --mark: var(--t1); }
+.t2 { --mark: var(--t2); }
+.t3 { --mark: var(--t3); }
+.t4 { --mark: var(--t4); }
+.t5 { --mark: var(--t5); }
+.t6 { --mark: var(--t6); }
+.t7 { --mark: var(--t7); }
+.t8 { --mark: var(--t8); }
+.w0 { --mark: var(--w0); }
+.w1 { --mark: var(--w1); }
+.w2 { --mark: var(--w2); }
+.w3 { --mark: var(--w3); }
+.w4 { --mark: var(--w4); }
+.w5 { --mark: var(--w5); }
+.key-value.scale { align-self: stretch; box-shadow: inset 0 -5px 0 var(--mark); padding-bottom: 5px; }
+td .scale::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--mark); }
 
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; color: var(--muted); font-weight: 400; vertical-align: bottom; }
@@ -187,6 +220,7 @@ tr[aria-current] td { font-weight: var(--fw); }
 .track > div { display: flex; align-items: center; gap: 8px; }
 .rail { flex: 1; }
 .bar { display: block; height: 12px; border-radius: 0 4px 4px 0; background: var(--bar); }
+.bar.rain { background: var(--rain); }
 .track .num { min-width: 28px; }
 
 /* ---------------------------------------------------------------- Webcams, dialogs */
@@ -199,8 +233,8 @@ dialog h3 { margin: 14px 0 4px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; flex-wrap: wrap; }
 #sources .row { min-height: 34px; }
 
-#bulletin, #webcam, #snow { grid-column: span 3; }
-#bulletin { grid-row: span 2; }
+#bulletin, #warnings, #webcam, #snow { grid-column: span 3; }
+#bulletin, #warnings { grid-row: span 2; }
 #stations { grid-column: span 6; }
 #snow, #webcam { align-self: start; }
 
@@ -214,13 +248,14 @@ dialog h3 { margin: 14px 0 4px; }
   .card { display: flex; flex-direction: column; grid-column: span 4; padding-top: 8px; padding-bottom: 10px; }
   .card > .body { flex: 1; min-height: 0; }
   #snow, #webcam { align-self: stretch; }
-  #bulletin { padding-bottom: 6px; }
-  #bulletin .body { overflow: hidden; }
+  #bulletin, #warnings { padding-bottom: 6px; }
+  :is(#bulletin, #warnings) .body { overflow: hidden; }
   .report { flex: 1; min-height: 6em; overflow: hidden; } /* scrollReport() moves the text */
   .roll.endless > div { padding: 12px 0; border-bottom: 1px solid var(--line-strong); } /* the end of the text */
   .cam { flex: 1; min-height: 0; }
   .cam img { flex: 1; min-height: 0; aspect-ratio: auto; background: none; }
   .figures { gap: 4px 12px; }
+  .tile > header { min-height: 28px; margin-bottom: 0; }
   #bulletin .problems { flex-direction: column; margin-left: 40px; }
   /* The names take what the values leave, so that no column is cut off. */
   #stations .name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -230,7 +265,7 @@ dialog h3 { margin: 14px 0 4px; }
 }
 :root[data-wall="landscape"] {
   .bars .unit { display: inline; } /* leaves more height for the webcam */
-  .figures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .figures { grid-template-columns: repeat(4, minmax(0, 2fr)) minmax(0, 1.2fr); gap: 10px 12px; } /* weather, below it snow */
   main { grid-template-rows: auto minmax(0, 1fr) auto; }
   .tile { min-height: 220px; }
   #bulletin { grid-area: 2 / 1 / span 2 / span 4; }
@@ -238,10 +273,20 @@ dialog h3 { margin: 14px 0 4px; }
   #snow { grid-area: 3 / 5 / auto / span 4; }
   #stations { grid-area: 2 / 9 / span 2 / span 4; }
 }
+/* Summer: the webcam gets the large place, the warnings are above the rain. */
+:root[data-wall="landscape"][data-season="summer"] {
+  .figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  &:not([data-wide]) {
+    #webcam { grid-area: 2 / 1 / span 2 / span 5; }
+    #warnings { grid-area: 2 / 6 / auto / span 3; }
+    #snow { grid-area: 3 / 6 / auto / span 3; }
+    .bars th:nth-child(2), .bars td:nth-child(2) { display: none; }
+  }
+}
 /* For example 21:9: one row of four cards, the webcam gets the most space. */
 :root[data-wide] {
   main { grid-template-rows: auto minmax(0, 1fr); }
-  #bulletin { grid-area: 2 / 1 / auto / span 3; }
+  #bulletin, #warnings { grid-area: 2 / 1 / auto / span 3; }
   #webcam { grid-area: 2 / 4 / auto / span 4; }
   #snow { grid-area: 2 / 8 / auto / span 2; }
   #stations { grid-area: 2 / 10 / auto / span 3; }
@@ -266,6 +311,14 @@ dialog h3 { margin: 14px 0 4px; }
   .danger > ul:not(.problems) { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px 28px; }
   .rating + .rating { margin-top: 0; }
   #bulletin .problems { flex-direction: row; margin-left: 0; }
+  &[data-season="summer"] {
+    .tile { min-height: 0; }
+    #webcam { grid-area: 2 / 1 / auto / span 12; }
+    #warnings { grid-area: 3 / 1 / auto / span 6; }
+    #warnings .body { contain: size; contain-intrinsic-height: 380px; }
+    #warnings .roll > div { display: flex; }
+    #warnings .rating + .rating { margin-top: 10px; }
+  }
   .cam { contain: size; contain-intrinsic-height: 340px; } /* the snow table sets the height of the row */
   #stations table { line-height: 1.2; }
   #stations td { padding-top: 3px; padding-bottom: 3px; }
@@ -273,8 +326,8 @@ dialog h3 { margin: 14px 0 4px; }
 @media (max-width: 760px) {
   :root:not([data-wall]) {
     main, footer { padding-left: 10px; padding-right: 10px; }
-    .card.tile, #bulletin, #webcam, #snow, #stations { grid-column: span 6; }
-    #bulletin { grid-row: auto; }
+    .card.tile, #bulletin, #warnings, #webcam, #snow, #stations { grid-column: span 6; }
+    #bulletin, #warnings { grid-row: auto; }
     .bars th:nth-child(2), .bars td:nth-child(2) { display: none; }
     .bars .name { max-width: 150px; }
     .track { width: 40%; }

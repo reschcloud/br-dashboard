@@ -23,7 +23,7 @@ class Outputs(unittest.TestCase):
             self.assertIsNone(kiosk.output_command({"name": "HDMI-A-1", "transform": "normal"}))
 
     def test_settings_go_into_the_address(self):
-        with mock.patch.dict(os.environ, BRD_KIOSK_LANG="de", BRD_KIOSK_STATIONS=""):
+        with mock.patch.dict(os.environ, BRD_KIOSK_LANG="de", BRD_KIOSK_INTERVAL=""):
             self.assertEqual(kiosk.page_url("HDMI-A-1"), "http://127.0.0.1:8020/?kiosk=1&lang=de")
             self.assertEqual(kiosk.page_url("HDMI-A-1", "http://192.0.2.7:8020"),
                              "http://127.0.0.1:8020/?kiosk=1&lang=de&address=http%3A%2F%2F192.0.2.7%3A8020")

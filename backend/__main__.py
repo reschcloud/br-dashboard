@@ -10,6 +10,7 @@
 import os
 import shutil
 import signal
+import statistics
 import sys
 import threading
 import time
@@ -20,10 +21,15 @@ from backend import api, sources, telegram
 
 DATA = Path(os.environ.get("BRD_DATA_DIR") or Path(__file__).resolve().parent.parent / "data")
 ALIVE = Path("/tmp/alive")  # read by the healthcheck in compose.yaml
-SOURCES = {"bulletin": sources.get_bulletin, "stations": sources.get_stations, "webcams": sources.get_webcams}
-INTERVAL_S = {"bulletin": 3600, "stations": 600, "webcams": 600}
+SOURCES = {"bulletin": sources.get_bulletin, "stations": sources.get_stations, "webcams": sources.get_webcams,
+           "warnings": sources.get_warnings}
+INTERVAL_S = {"bulletin": 3600, "stations": 600, "webcams": 600, "warnings": 300}
 BULLETIN_DUE_H = 23  # a new bulletin comes every day; look for it often from here on
 BULLETIN_DUE_S = 300  # also the longest pause after a failure
+# Summer view (ADR 0024): only in these months, without a bulletin for two days and with little snow.
+SUMMER_MONTHS = range(5, 11)
+NO_BULLETIN_H = 48
+LITTLE_SNOW_CM = 20  # the median of the stations: in summer some of them measure the grass
 RETRY_S = 30  # after a failure; doubles up to the normal interval
 STUCK_S = 900  # one fetch takes this long: end the process, Docker starts it again
 MIN_FREE = 50 * 1024 * 1024
@@ -53,6 +59,30 @@ def find_logo(folder):
     return None
 
 
+def season(snapshot, no_bulletin, before, now=None):
+    """"winter" or "summer". A source that is down never changes it to "summer"."""
+    now = now or datetime.now(UTC)
+
+    def hours(moment):
+        return (now - datetime.fromisoformat(moment)).total_seconds() / 3600
+
+    if now.month not in SUMMER_MONTHS:
+        return "winter"
+    bulletin = snapshot["bulletin"]
+    if not bulletin.get("off") and not no_bulletin:
+        if not bulletin["time"]:
+            return before  # not known yet
+        if hours(bulletin["time"]) <= NO_BULLETIN_H:
+            return "winter"
+        if not bulletin["ok"]:
+            return before  # old because the fetch fails, not because the season is over
+    snow = [s["snow"] for s in snapshot["stations"]["data"] or []
+            if s["snow"] is not None and s["time"] and 0 <= hours(s["time"]) + 0.25 <= 2.25]
+    if not snow:
+        return before
+    return "summer" if statistics.median(snow) < LITTLE_SNOW_CM else "winter"
+
+
 class Store:
     """The content of snapshot.json; written again after every fetch.
 
@@ -65,29 +95,36 @@ class Store:
         self.lock = threading.Lock()
         # The name of the installation; without one the page shows the name of the place.
         self.snapshot = {"generated": None, "name": os.environ.get("BRD_NAME", "").strip() or None}
+        self.snapshot["season"] = "winter"  # the choice for "auto" in the settings
+        self.no_bulletin = False  # the service publishes none at the moment
         for name in SOURCES:
             self.snapshot[name] = {"ok": False, "time": None, "data": None} if enabled(name) else {
                 "ok": True, "off": True, "time": None, "data": None}
 
     def write(self):
         self.snapshot["logo"] = find_logo(self.folder)
+        self.snapshot["season"] = season(self.snapshot, self.no_bulletin, self.snapshot["season"])
         sources.write(self.folder / "snapshot.json", self.snapshot)
 
     def succeeded(self, name, data, moment):
         with self.lock:
+            if name == "bulletin":
+                self.no_bulletin = False
             self.snapshot[name] = {"ok": True, "time": moment, "data": data}
             self.snapshot["generated"] = sources.iso(datetime.now(UTC))
             self.write()
 
-    def failed(self, name):
+    def failed(self, name, no_bulletin=False):
         """Keep the previous data: the page hides it when it is too old (ADR 0010)."""
         with self.lock:
             self.snapshot[name]["ok"] = False
+            self.no_bulletin = self.no_bulletin or no_bulletin
             self.write()
 
 
 def run(name, store):
     """Fetch one source; return whether it worked."""
+    no_bulletin = False
     try:
         if shutil.disk_usage(store.folder).free < MIN_FREE:
             raise OSError("less than 50 MB free")
@@ -97,15 +134,18 @@ def run(name, store):
         return True
     except Exception as e:  # whatever a source delivers, the loop must go on
         log(f"FAILED  {name}: {type(e).__name__}: {e}")
+        no_bulletin = isinstance(e, sources.NoBulletin)
     try:
-        store.failed(name)
+        store.failed(name, no_bulletin)
     except Exception as e:
         log(f"FAILED  writing snapshot.json: {e}")
     return False
 
 
-def pause(name, failures, moment, now=None):
+def pause(name, failures, moment, now=None, summer=False):
     """Seconds until the next fetch."""
+    if name == "bulletin" and summer:  # nothing is due
+        return INTERVAL_S[name]
     if failures:
         longest = BULLETIN_DUE_S if name == "bulletin" else INTERVAL_S[name]
         return min(RETRY_S * 2 ** min(failures - 1, 10), longest)
@@ -184,7 +224,8 @@ def serve(store):
             started[name] = time.monotonic()
             failures = 0 if run(name, store) else failures + 1
             del started[name]
-            wait(pause(name, failures, store.snapshot[name]["time"]))
+            wait(pause(name, failures, store.snapshot[name]["time"],
+                       summer=store.snapshot["season"] == "summer"))
 
     try:
         api.start(store.folder)

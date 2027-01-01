@@ -95,6 +95,43 @@ class Fetches(unittest.TestCase):
         self.assertEqual(list((self.folder / "webcams").iterdir()), [])
 
 
+class Season(unittest.TestCase):
+    JULY = datetime(2026, 7, 1, 12, tzinfo=UTC)
+
+    def season(self, now=JULY, age=72, ok=True, none=False, snow=(0, 0, 45), before="winter", measured=0):
+        def ago(hours):
+            return (now - timedelta(hours=hours)).isoformat()
+        return backend.season({
+            "bulletin": {"ok": ok, "time": None if age is None else ago(age), "data": {}},
+            "stations": {"data": [{"snow": s, "time": ago(measured)} for s in snow]},
+        }, none, before, now)
+
+    def test_summer_without_bulletin_and_snow(self):
+        self.assertEqual(self.season(), "summer")
+        self.assertEqual(self.season(age=None, ok=False, none=True), "summer")
+
+    def test_winter_wins(self):
+        for case in ({"age": 30}, {"snow": (0, 30, 45)}, {"now": datetime(2026, 4, 30, tzinfo=UTC)},
+                     {"now": datetime(2026, 11, 1, tzinfo=UTC)}):
+            self.assertEqual(self.season(**case, before="summer"), "winter", case)
+
+    def test_failure_changes_nothing(self):
+        for case in ({"ok": False}, {"ok": False, "age": None}, {"snow": ()}, {"snow": (None,)},
+                     {"measured": 5}):
+            for before in ("winter", "summer"):
+                self.assertEqual(self.season(**case, before=before), before, case)
+
+    def test_source_that_says_there_is_no_bulletin(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("builtins.print"):
+            store = backend.Store(Path(tmp))
+            for error, known in ((OSError(), False), (backend.sources.NoBulletin(), True), (OSError(), True)):
+                with mock.patch.dict(backend.SOURCES, bulletin=mock.Mock(side_effect=error)):
+                    backend.run("bulletin", store)
+                self.assertEqual(store.no_bulletin, known)
+            store.succeeded("bulletin", {}, "2026-01-01T00:00:00Z")
+            self.assertFalse(store.no_bulletin)
+
+
 class Pause(unittest.TestCase):
     def test_retries_get_slower_up_to_the_interval(self):
         pauses = [backend.pause("stations", n, None) for n in (1, 2, 5, 6, 5000)]
@@ -106,6 +143,8 @@ class Pause(unittest.TestCase):
         for hours, seconds in ((1, 3600), (22.9, 3600), (23.5, 300), (30, 300)):
             published = (now - timedelta(hours=hours)).isoformat()
             self.assertEqual(backend.pause("bulletin", 0, published, now), seconds)
+
+        self.assertEqual(backend.pause("bulletin", 0, "2026-01-01T00:00:00Z", now, summer=True), 3600)
 
     def test_suspend_counts_as_waiting(self):
         clock = mock.Mock(side_effect=[0, 0, 80_000])  # a day of suspend during the first short sleep

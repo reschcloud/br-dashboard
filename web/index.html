@@ -16,31 +16,27 @@
 <body>
   <main>
     <section class="card tile" aria-labelledby="h-current-1">
-      <header>
-        <h2 id="h-current-1" data-t="current"></h2>
-        <select autocomplete="off"></select>
-      </header>
+      <header><h2 id="h-current-1"></h2></header>
       <div class="body"></div>
     </section>
 
     <section class="card tile" aria-labelledby="h-current-2">
-      <header>
-        <h2 id="h-current-2" data-t="current"></h2>
-        <select autocomplete="off"></select>
-      </header>
+      <header><h2 id="h-current-2"></h2></header>
       <div class="body"></div>
     </section>
 
     <section class="card tile" aria-labelledby="h-current-3">
-      <header>
-        <h2 id="h-current-3" data-t="current"></h2>
-        <select autocomplete="off"></select>
-      </header>
+      <header><h2 id="h-current-3"></h2></header>
       <div class="body"></div>
     </section>
 
     <section class="card" id="bulletin" aria-labelledby="h-bulletin">
       <header><h2 id="h-bulletin" data-t="bulletin"></h2></header>
+      <div class="body"></div>
+    </section>
+
+    <section class="card" id="warnings" aria-labelledby="h-warnings" hidden>
+      <header><h2 id="h-warnings" data-t="warnings"></h2></header>
       <div class="body"></div>
     </section>
 
@@ -78,6 +74,10 @@
     <div class="row"><span data-t="theme"></span><div class="seg" id="theme" role="group" data-label="theme"></div></div>
     <div class="row"><span data-t="language"></span><div class="seg" id="lang" role="group" data-label="language"></div></div>
     <div class="row"><span data-t="interval"></span><div class="seg" id="interval" role="group" data-label="interval"></div></div>
+    <h3 data-t="shared"></h3>
+    <div class="row"><span data-t="season"></span><div class="seg" id="season" role="group" data-label="season"></div></div>
+    <div id="tile-stations"></div>
+    <p id="shared-state" class="muted" role="status"></p>
     <h3 data-t="updates"></h3>
     <div class="row"><span data-t="autoUpdate"></span><div class="seg" id="auto-update" role="group" data-label="autoUpdate"></div></div>
     <p id="auto-update-state" class="muted" role="status"></p>

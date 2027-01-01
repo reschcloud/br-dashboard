@@ -16,8 +16,9 @@ ICONS = [
     "alert", "check-circle", "clock-alert-outline", "close", "cog",
     "database-off-outline", "image-broken-variant", "landslide", "navigation",
     "snowflake",
+    "thermometer-high", "thermometer-low",
     "trending-down", "trending-neutral", "trending-up",
-    "weather-pouring", "weather-windy",
+    "weather-lightning", "weather-pouring", "weather-windy",
 ]
 
 

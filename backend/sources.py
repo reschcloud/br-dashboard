@@ -11,6 +11,7 @@ import re
 import socket
 import time
 import tomllib
+import urllib.error
 import urllib.request
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -29,6 +30,10 @@ STATIONS = [
     "https://lawinen.at/smet/noe/stations_noe.geojson",
     "https://lawinen.at/smet/stm/stations_stm.geojson",
 ]
+# Official weather warnings of GeoSphere Austria (ADR 0024): with texts for one municipality, and the
+# list for all of Austria, which also has the automatic warnings of thunderstorms.
+WARNINGS = f"https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon={LON}&lat={LAT}&lang={{lang}}"
+WARNINGS_ALL = "https://warnungen.zamg.at/wsapp/api/getWarnstatus"
 # The cameras of the Gemeindealpe come from this page, so that a change there needs no release.
 WEBCAM_PAGE = "https://www.gemeindealpe.at/webcams"
 GEMEINDEALPE = "https://kamerastream.noevog.at/media/Kamerastream/bbm/{}.jpg"
@@ -57,6 +62,10 @@ DEADLINE_S = 60  # for a whole answer; the time limit of urllib is per read
 ASPECTS = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"}
 
 LEVELS = {"low": 1, "moderate": 2, "considerable": 3, "high": 4, "very_high": 5}
+
+
+class NoBulletin(ValueError):
+    """The server works, but the avalanche service publishes no bulletin: the season is over."""
 
 
 class Redirects(urllib.request.HTTPRedirectHandler):
@@ -190,6 +199,45 @@ def number(value, factor=1.0, offset=0.0, digits=1):
     return round(float(value) * factor + offset, digits)
 
 
+def windchill(temp, wind):
+    """Felt temperature in whole °C from °C and km/h: the index of the weather services of Canada and the USA.
+
+    It is defined up to 10 °C; None above that or without wind values. Below 5 km/h the Canadian
+    formula for light wind applies.
+    """
+    if temp is None or wind is None or temp > 10:
+        return None
+    if wind < 5:
+        return round(temp + (0.1345 * temp - 1.59) / 5 * wind, 0)
+    return round(13.12 + 0.6215 * temp + (0.3965 * temp - 11.37) * wind ** 0.16, 0)
+
+
+def heat_index(temp, humidity):
+    """Felt temperature in whole °C from 27 °C, by the formulas of the US weather service; otherwise None."""
+    if temp is None or humidity is None or temp < 27:
+        return None
+    f, rh = temp * 1.8 + 32, humidity
+    index = (f + 0.5 * (f + 61 + (f - 68) * 1.2 + rh * 0.094)) / 2
+    if index >= 80:
+        index = (-42.379 + 2.04901523 * f + 10.14333127 * rh - 0.22475541 * f * rh - 6.83783e-3 * f * f
+                 - 5.481717e-2 * rh * rh + 1.22874e-3 * f * f * rh + 8.5282e-4 * f * rh * rh
+                 - 1.99e-6 * f * f * rh * rh)
+        if rh < 13 and f <= 112:
+            index -= (13 - rh) / 4 * math.sqrt((17 - abs(f - 95)) / 17)
+        elif rh > 85 and f <= 87:
+            index += (rh - 85) / 10 * (87 - f) / 5
+    return round((index - 32) / 1.8, 0)
+
+
+def felt(temp, wind, humidity):
+    """Wind chill when it is cold, heat index when it is hot, the temperature itself between them."""
+    if temp is None:
+        return None
+    if temp <= 10:
+        return windchill(temp, wind)
+    return heat_index(temp, humidity) if temp >= 27 else round(temp, 0)
+
+
 def distance_km(lat, lon):
     return math.hypot((lat - LAT) * 111.2, (lon - LON) * 111.2 * math.cos(math.radians(LAT)))
 
@@ -206,6 +254,7 @@ def text(item, key, part):
 
 
 def parse_bulletin(doc, region=REGION):
+    """NoBulletin if the service publishes nothing for the region."""
     for b in doc["bulletins"]:
         if region not in [r["regionID"] for r in b["regions"]]:
             continue
@@ -230,20 +279,24 @@ def parse_bulletin(doc, region=REGION):
             "weather": text(b, "weatherForecast", "comment"),
             "tendency": {"type": tendency.get("tendencyType"), "text": tendency.get("highlights")},
         }
-    raise ValueError(f"region {region} is not in the bulletin")
+    raise NoBulletin(f"region {region} is not in the bulletin")
 
 
 def parse_station(feature):
     lon, lat, altitude = (feature["geometry"]["coordinates"] + [None])[:3]
     p = feature["properties"]
+    temp, wind = number(p.get("TA"), offset=-273.15), number(p.get("VW"), 3.6)
+    humidity = number(p.get("RH"), 100, digits=0)
     return {
         "id": str(p["shortName"]),
         "name": str(p["name"]).replace("Schneemessstation", "Schnee").replace("Windmessstation", "Wind"),
         "altitude": number(altitude, digits=0),
         "distance": round(distance_km(lat, lon), 1),
         "time": moment(p["date"]) if p.get("date") else None,
-        "temp": number(p.get("TA"), offset=-273.15),
-        "humidity": number(p.get("RH"), 100, digits=0),
+        "temp": temp,
+        "windchill": windchill(temp, wind),
+        "felt": felt(temp, wind, humidity),
+        "humidity": humidity,
         "wind": number(p.get("VW"), 3.6, digits=0),
         "gust": number(p.get("VW_MAX"), 3.6, digits=0),
         "direction": number(p.get("DW"), digits=0),
@@ -264,9 +317,56 @@ def write(path, content):
 
 
 def get_bulletin(_old, _folder):
-    data = {lang: parse_bulletin(json.loads(fetch(BULLETIN.replace("{lang}", lang))[0]))
-            for lang in ("de", "en")}
+    try:
+        data = {lang: parse_bulletin(json.loads(fetch(BULLETIN.replace("{lang}", lang))[0]))
+                for lang in ("de", "en")}
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 410):
+            raise NoBulletin(f"HTTP {e.code}") from e
+        raise
     return data, data["de"]["published"]
+
+
+def bullets(text):
+    """A text of the warnings as a list: every line starts with "*"."""
+    return [line for raw in (text or "").splitlines() if (line := raw.strip().lstrip("*").strip())]
+
+
+def parse_warnings(docs, everywhere):
+    """The warnings for the municipality: docs by language, everywhere: all of Austria.
+
+    Unlike other sources, a warning that cannot be read fails the whole fetch: nobody may
+    read "no warning" because one was skipped (ADR 0024).
+    """
+    def basics(raw):
+        kind, level = int(raw["wtype"]), int(raw["wlevel"])
+        if level not in range(4):
+            raise ValueError(f"unknown warning level {level}")
+        start, end = (iso(datetime.fromtimestamp(int(raw[k]), UTC)) for k in ("start", "end"))
+        return {"type": kind, "level": level, "start": start, "end": end}
+
+    found = {}
+    for lang, doc in docs.items():
+        for item in doc["properties"]["warnings"]:
+            p = item["properties"]
+            base = basics(p["rawinfo"])
+            found.setdefault(tuple(base.values()), base)[lang] = {
+                "text": p.get("meteotext") or None,
+                "effects": bullets(p.get("auswirkungen")), "advice": bullets(p.get("empfehlungen"))}
+    place = docs["de"]["properties"]["location"]["properties"]
+    for feature in everywhere["features"]:
+        p = feature["properties"]
+        if str(place["gemeindenr"]) in map(str, p["gemeinden"]):
+            base = basics(p)
+            found.setdefault(tuple(base.values()), base)
+    # level 0: no warning
+    return {"place": str(place["name"]), "list": [w for w in found.values() if w["level"]]}
+
+
+def get_warnings(_old, _folder):
+    docs = {lang: json.loads(fetch(WARNINGS.replace("{lang}", lang))[0]) for lang in ("de", "en")}
+    data = parse_warnings(docs, json.loads(fetch(WARNINGS_ALL)[0]))
+    return data, iso(datetime.now(UTC))  # the source has no time of its own: the time of this look
 
 
 def get_stations(_old, _folder):

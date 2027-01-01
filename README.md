@@ -46,11 +46,16 @@ Einstellungen der Seite (Einzelheiten: [Automatische Updates](#automatische-upda
 - Betrieb ohne Bedienung: eine Seite ohne Scrollen, quer (auch 21:9) oder hochkant, jede Minute auf dem neuesten Stand
 - Lagebericht für die Ybbstaler Alpen: Gefahrenstufen, Probleme, Expositionen und der volle Text. Ein
   langer Text läuft auf dem Infoscreen langsam und endlos um.
-- 3 gleiche Kacheln mit den aktuellen Werten beliebiger Stationen im Umkreis von 20 km
+- 3 gleiche Kacheln mit den aktuellen Werten beliebiger Stationen im Umkreis von 20 km. Die Auswahl in den
+  Einstellungen gilt für alle Bildschirme und Geräte.
+- Sommeransicht mit amtlichen Wetterwarnungen, Niederschlag und gefühlter Temperatur. Sie erscheint von selbst,
+  wenn die Saison der Lageberichte vorbei ist.
+- Windchill, berechnet aus Temperatur und mittlerem Wind (bis 10 °C)
+- Farbskalen: Temperatur von Blau (kalt) bis Orange (warm), Wind und Böen von schwach bis stark in Violett
 - Schneehöhen und Neuschnee im Vergleich, Tabelle aller Stationen
 - Webcams der Gemeindealpe und des Hüttenkogels im Wechsel, 5 bis 60 Sekunden pro Bild
 - Keine veralteten Daten: Eine rote Warnung ersetzt den Lagebericht nach 24 Stunden, Stationswerte und
-  Webcam-Bilder nach 2 Stunden.
+  Webcam-Bilder nach 2 Stunden, Wetterwarnungen nach 1 Stunde.
 - Anzeige auf jedem HDMI-Bildschirm des Raspberry Pi, behebt Störungen von selbst
 - Automatische Updates der App und Sicherheitsupdates des Systems in der Nacht, einzeln abschaltbar
 - Im Heimnetz auf anderen Geräten abrufbar, der Bildschirm am Gerät zeigt die Adresse
@@ -58,7 +63,7 @@ Einstellungen der Seite (Einzelheiten: [Automatische Updates](#automatische-upda
 - Telegram-Nachricht bei Problemen, zum Beispiel wenn eine Quelle oder ein Update ausfällt
 - Deutsch und Englisch, helle und dunkle Darstellung
 
-Der Browser speichert Stationen, Webcam-Wechsel und Sprache 400 Tage lang in Cookies und erneuert sie
+Der Browser speichert Webcam-Wechsel und Sprache 400 Tage lang in Cookies und erneuert sie
 bei jedem Start.
 
 ## Konfiguration
@@ -76,6 +81,7 @@ Alle Einstellungen stehen in `.env`. [`.env.example`](.env.example) erklärt jed
 | `BRD_FETCH_BULLETIN` | `on` | Lagebericht: Abruf stündlich, öfter, sobald der nächste fällig ist |
 | `BRD_FETCH_STATIONS` | `on` | Stationswerte: Abruf alle 10 Minuten |
 | `BRD_FETCH_WEBCAMS` | `on` | Webcam-Bilder: Abruf alle 10 Minuten |
+| `BRD_FETCH_WARNINGS` | `on` | Wetterwarnungen für die Sommeransicht: Abruf alle 5 Minuten |
 | `BRD_TELEGRAM` | `on` | Telegram-Nachrichten; wirkt erst mit Token und Chat-ID |
 | `BRD_TELEGRAM_TOKEN` | leer | Token des Telegram-Bots, geheim halten |
 | `BRD_TELEGRAM_CHAT_IDS` | leer | Chat-IDs, durch Kommas getrennt |
@@ -88,6 +94,13 @@ rechts, sobald sie erreichbar ist.
 
 Die Verbindung ist nicht verschlüsselt und hat keine Anmeldung. Den Port nicht im Router für das Internet
 freigeben ([ADR 0017](docs/adr/0017-open-in-the-home-network.md)).
+
+### Winter und Sommer
+
+Die Seite wechselt von selbst zwischen 2 Ansichten. Die Sommeransicht erscheint nur von Mai bis Oktober, wenn
+es seit 48 Stunden keinen neuen Lagebericht gibt und wenig Schnee liegt. Ein neuer Lagebericht schaltet
+sofort zurück. In den Einstellungen der Seite lässt sich unter „Jahreszeit“ eine Ansicht fest wählen
+([ADR 0024](docs/adr/0024-summer-view.md)).
 
 ### Telegram-Nachrichten bei Problemen
 
@@ -193,7 +206,7 @@ Raspberry Pi 4 und 5 an beiden HDMI-Ports. `setup.sh` bietet das bei der Install
 
 - Raspberry Pi OS Lite (64-Bit) verwenden. Ein Desktop startet nach der Einrichtung nicht mehr.
 - Empfohlen ist ein Raspberry Pi 4 oder 5 mit mindestens 2 GB Arbeitsspeicher.
-- Drehung, Sprache, Darstellung und Stationen stehen in `/etc/br-dashboard-kiosk.conf`, auch getrennt
+- Drehung, Sprache und Darstellung stehen in `/etc/br-dashboard-kiosk.conf`, auch getrennt
   pro Bildschirm. Beispiel für einen Bildschirm im Hochformat: `BRD_KIOSK_ROTATE_HDMI_A_2=90`. Nach
   einer Änderung `sudo systemctl restart br-dashboard-kiosk` ausführen.
 - Browser, Anzeige und Gerät starten nach einer Störung von selbst neu
@@ -249,12 +262,13 @@ verantwortlich, die Nutzungsrechte einzuhalten:**
 | Quelle | Anbieter | Bekannte Bedingungen |
 |---|---|---|
 | Lagebericht | Lawinenwarndienst Niederösterreich | CC BY 4.0, Quelle nennen |
+| Wetterwarnungen | GeoSphere Austria | CC BY 4.0, Quelle nennen |
 | Stationswerte | Stationsbetreiber, über lawinen.at | nicht bekannt |
 | Webcams Gemeindealpe | Gemeindealpe / NÖVOG | keine Lizenz bekannt |
 | Webcam Hüttenkogel | Feratel, über wetter.com | keine Lizenz bekannt |
 
-Dieses Projekt steht in keiner Verbindung zu den Anbietern. Maßgeblich ist der Lagebericht auf der
-offiziellen Website des Warndienstes. Entscheidungen über eine Tour nie allein auf diese Anzeige stützen.
+Dieses Projekt steht in keiner Verbindung zu den Anbietern. Maßgeblich sind der Lagebericht und die
+Wetterwarnungen auf den offiziellen Websites der Warndienste. Entscheidungen über eine Tour nie allein auf diese Anzeige stützen.
 
 ## Entwicklung
 

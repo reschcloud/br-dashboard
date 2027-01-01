@@ -15,9 +15,11 @@ kommen in ein ADR.
 
 ## Später
 
+- [ ] Im Mai 2027 prüfen, ob die Seite am Ende der Saison auf Sommer wechselt (ADR 0024)
 - [ ] Telegram-Meldung, wenn die Gefahrenstufe steigt (ADR 0019)
 
 ## Ideen, nicht entschieden
 
-- Einstellungen auf dem Server statt in Cookies (ADR 0007)
+- Auch Darstellung, Sprache und Webcam-Wechsel auf dem Server statt pro Gerät (ADR 0022)
+- Sommeransicht: Waldbrandgefahr und Regenradar (ADR 0024)
 - Lagebericht der Steiermark (AT-06) für das Gebiet südlich von Mitterbach

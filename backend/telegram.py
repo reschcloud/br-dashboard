@@ -29,8 +29,10 @@ GRACE_S = 1800  # a problem must last this long; also the time for the first fet
 LOW_SPACE = 500 * 1024 * 1024
 MAX_TEXT = 3000  # Telegram accepts 4096 characters
 # The page does not show older data: the same limits as in web/app.js (hours old, hours ahead).
-LIMITS_H = {"bulletin": (24, 3), "stations": (2, 0.25), "webcams": (2, 0.25)}
-NAMES = {"bulletin": "Avalanche bulletin", "stations": "Station values", "webcams": "Webcam images"}
+LIMITS_H = {"bulletin": (24, 3), "stations": (2, 0.25), "webcams": (2, 0.25),
+            "warnings": (1, 0.25)}
+NAMES = {"bulletin": "Avalanche bulletin", "stations": "Station values", "webcams": "Webcam images",
+         "warnings": "Weather warnings"}
 CLOCK = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
 
 
@@ -88,7 +90,11 @@ def too_old(name, moment, now):
 def conditions(snapshot, folder, now):
     """What can be judged now: {key: (status, text)}; "ok" is also the text of the recovery."""
     found = {}
+    # The page shows the bulletin in winter and the weather warnings in summer (ADR 0024).
+    hidden = "bulletin" if api.summer(folder, snapshot) else "warnings"
     for name, label in NAMES.items():
+        if name == hidden:
+            continue
         part = snapshot[name]
         if part.get("off"):
             continue

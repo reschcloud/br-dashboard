@@ -30,6 +30,15 @@ class Dictionaries(unittest.TestCase):
         for level in sources.LEVELS.values():
             self.assertIn(f"level.{level}", DE)
 
+    def test_every_warning_has_a_name_and_an_icon(self):
+        for kind in range(1, 8):
+            self.assertIn(f"warning.{kind}", DE)
+        icons = re.search(r"WARNING_ICONS = \{.*?\n(.*?)\};", (WEB / "app.js").read_text(), re.S)[1]
+        found = re.findall(r'(\d): "([\w-]+)"', icons)
+        self.assertEqual([int(kind) for kind, _ in found], list(range(1, 8)))
+        for _, name in found:
+            self.assertIn(f'"{name}":', (WEB / "icons.js").read_text())
+
     def test_icons_exist(self):
         used = set(re.findall(r'icon\("([\w-]+)"', (WEB / "app.js").read_text()))
         used |= set(re.findall(r'data-icon="([\w-]+)"', (WEB / "index.html").read_text()))

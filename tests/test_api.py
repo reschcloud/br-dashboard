@@ -37,11 +37,12 @@ class Settings(unittest.TestCase):
         return answer.status, json.loads(answer.read())
 
     def switches(self):
-        return [part["on"] for part in self.ask("GET")[1].values()]
+        return [part["on"] for part in self.ask("GET")[1].values() if isinstance(part, dict)]
 
     def test_on_until_somebody_switches_it_off(self):
         on = {"on": True, "host": None}
-        self.assertEqual(self.ask("GET"), (200, {"auto_update": on, "os_update": on}))
+        self.assertEqual(self.ask("GET"), (200, {
+            "auto_update": on, "os_update": on, "stations": None, "season": "auto"}))
         self.assertEqual(self.ask("PUT", '{"os_update": false}')[0], 200)
         self.assertEqual(self.switches(), [True, False])
         self.ask("PUT", '{"auto_update": false}')
@@ -50,6 +51,30 @@ class Settings(unittest.TestCase):
                          '{"auto_update": false, "os_update": false}')
         self.ask("PUT", '{"os_update": true}')
         self.assertEqual(self.switches(), [False, True])
+
+    def test_stations_are_the_same_for_all_screens(self):
+        wanted = ["OTSC1", "MARI1", "MARI1"]
+        self.assertEqual(self.ask("PUT", json.dumps({"stations": wanted}))[1]["stations"], wanted)
+        self.ask("PUT", '{"auto_update": false}')  # one setting does not change the other
+        answer = self.ask("GET")[1]
+        self.assertEqual((answer["stations"], answer["auto_update"]["on"]), (wanted, False))
+        for bad in (None, "OTSC1", [], ["A", "B"],
+                    ["A", "B", 1], ["A", "B", ""], ["A", "B", "x" * 41], ["A", "B", "\n"]):
+            self.assertEqual(self.ask("PUT", json.dumps({"stations": bad}))[0], 400, bad)
+        self.assertEqual(self.ask("GET")[1]["stations"], wanted)
+        (self.folder / "settings.json").write_text('{"stations": [1]}')
+        self.assertIsNone(self.ask("GET")[1]["stations"])
+
+    def test_season(self):
+        snapshot = {"season": "summer"}
+        self.assertTrue(api.summer(self.folder, snapshot))
+        self.assertEqual(self.ask("PUT", '{"season": "winter"}')[1]["season"], "winter")
+        self.ask("PUT", '{"os_update": true}')
+        self.assertFalse(api.summer(self.folder, snapshot))
+        for bad in ('"spring"', "true", "[]", "null"):
+            self.assertEqual(self.ask("PUT", f'{{"season": {bad}}}')[0], 400, bad)
+        self.ask("PUT", '{"season": "auto"}')
+        self.assertTrue(api.summer(self.folder, snapshot))
 
     def test_other_content_is_refused(self):
         for body in ("", "no json", "[]", '{"auto_update": "yes"}', "{}", '{"other": true}', " " * 2000):

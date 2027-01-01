@@ -104,7 +104,7 @@ def setting(name, output):
 
 
 def page_url(output, address=None):
-    values = {k.lower(): setting(k, output) for k in ("LANG", "THEME", "STATIONS", "INTERVAL")}
+    values = {k.lower(): setting(k, output) for k in ("LANG", "THEME", "INTERVAL")}
     values["address"] = address
     return f"{URL}/?" + urlencode({"kiosk": 1, **{k: v for k, v in values.items() if v}})
 

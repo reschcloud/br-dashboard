@@ -1,9 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
 import gzip
+import io
 import json
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +22,21 @@ class Station(unittest.TestCase):
         self.assertEqual((s["temp"], s["humidity"], s["wind"], s["snow"]), (-1.0, 90, 36, 71))
         self.assertEqual((s["gust"], s["new24"]), (None, None))
         self.assertEqual(s["time"], "2026-01-01T10:00:00Z")
+        self.assertEqual(s["windchill"], -8)
+
+    def test_windchill(self):
+        # values of the tables of Environment Canada
+        for temp, wind, felt in ((-10, 20, -18), (0, 40, -7), (-20, 60, -36), (5, 10, 3)):
+            self.assertEqual(sources.windchill(temp, wind), felt, (temp, wind))
+        self.assertEqual(sources.windchill(-5, 0), -5)
+        self.assertAlmostEqual(sources.windchill(-10, 4.9), sources.windchill(-10, 5), delta=1)
+        for temp, humidity, felt in ((32.2, 70, 41), (35, 40, 37), (40, 10, 38)):  # table of the NWS
+            self.assertAlmostEqual(sources.felt(temp, 5, humidity), felt, delta=1)
+        self.assertEqual((sources.felt(18.4, None, None), sources.felt(0, 40, 90)), (18, -7))
+        self.assertEqual((sources.felt(5, None, 50), sources.felt(30, 5, None), sources.felt(None, 5, 5)),
+                         (None, None, None))
+        for temp, wind in ((10.1, 50), (None, 50), (-5, None)):
+            self.assertIsNone(sources.windchill(temp, wind))
 
 
     def test_bad_station_is_skipped_and_far_station_dropped(self):
@@ -34,6 +51,44 @@ class Station(unittest.TestCase):
                 mock.patch.object(sources, "fetch", return_value=(answer, None)):
             stations, _ = sources.get_stations(None, None)
         self.assertEqual([(s["id"], s["temp"]) for s in stations], [("near", None)])
+
+
+class Warnings(unittest.TestCase):
+    def parse(self, warnings=(), everywhere=()):
+        doc = {"properties": {"location": {"properties": {"gemeindenr": 31408, "name": "Mitterbach"}},
+                              "warnings": [{"properties": w} for w in warnings]}}
+        return sources.parse_warnings(
+            {"de": doc, "en": doc}, {"features": [{"properties": p} for p in everywhere]})
+
+    def test_texts_and_short_warnings_of_thunderstorms(self):
+        raw = {"wtype": 1, "wlevel": 2, "start": "1798819200", "end": "1798862400"}
+        storm = {"wtype": 5, "wlevel": 1, "start": 1798819200, "end": 1798822800}
+        found = self.parse(
+            [{"rawinfo": raw, "meteotext": "Sturm.", "auswirkungen": "*  A\r\n* B", "empfehlungen": None}],
+            [{**raw, "gemeinden": ["31408"]}, {**storm, "gemeinden": ["1", "31408"]},
+             {**storm, "wlevel": 3, "gemeinden": ["1"]}, {**storm, "wlevel": 0, "gemeinden": ["31408"]}])
+        self.assertEqual(found["place"], "Mitterbach")
+        self.assertEqual([(w["type"], w["level"], w["start"]) for w in found["list"]],
+                         [(1, 2, "2027-01-01T16:00:00Z"), (5, 1, "2027-01-01T16:00:00Z")])
+        self.assertEqual(found["list"][0]["de"], {"text": "Sturm.", "effects": ["A", "B"], "advice": []})
+        self.assertEqual(self.parse()["list"], [])
+
+    def test_warning_that_cannot_be_read_is_not_skipped(self):
+        for bad in ({"wlevel": 4}, {"start": "soon"}, {"wtype": None}):
+            raw = {"wtype": 1, "wlevel": 2, "start": "1798819200", "end": "1798862400", **bad}
+            with self.assertRaises((TypeError, ValueError)):
+                self.parse([{"rawinfo": raw}])
+        with self.assertRaises(KeyError):
+            sources.parse_warnings({"de": {"type": "error"}}, {"features": []})
+
+    def test_no_bulletin_is_not_a_failure_of_the_server(self):
+        def http(code):
+            return urllib.error.HTTPError("url", code, "", {}, io.BytesIO())
+        empty = json.dumps({"bulletins": []}).encode(), None
+        for effect, error in (([http(404)], sources.NoBulletin), ([empty], sources.NoBulletin),
+                              ([http(503)], urllib.error.HTTPError), ([OSError()], OSError)):
+            with mock.patch.object(sources, "fetch", side_effect=effect), self.assertRaises(error):
+                sources.get_bulletin(None, None)
 
 
 class Answers(unittest.TestCase):

@@ -47,8 +47,8 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
 - One image, two services (ADR 0011): `app` reads `data/`, `fetcher` writes it.
 - `backend/sources.py`: the sources and the conversion of units. `backend/__main__.py`: intervals,
   retries, `snapshot.json`.
-- `backend/api.py`: the switches for automatic updates of app and system, the only things the page can
-  change (ADR 0014, 0015). `setup.sh autoupdate` runs the updates on the host. `data/settings.json`,
+- `backend/api.py`: the only things the page can change: the switches for automatic updates of app and
+  system (ADR 0014, 0015), the stations of the tiles and the season, both the same on all screens (ADR 0022, 0024). `setup.sh autoupdate` runs the updates on the host. `data/settings.json`,
   `data/update.json` and `data/os-update.json` are the interface between both: change `api.py` and `setup.sh` together.
 - `backend/sources.example.toml`: template for `data/sources.toml`, the own sources of the operator (ADR
   0018). It names the built-in sources: change it together with `sources.py`. The list of webcams
@@ -74,7 +74,7 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
   first (ADR 0014). Every new file needs a limit. Delete only images of this app, never `prune`.
 - Never show old data, only the red warning in its place (ADR 0010). This applies to every new
   element, tooltips included. Limits in `web/app.js`: `OLD_BULLETIN_H` (24), `OLD_STATION_H` (2),
-  `OLD_CAM_H` (2), measured against the current time, evaluated again every minute.
+  `OLD_CAM_H` (2), `OLD_WARNINGS_H` (1), measured against the current time, evaluated again every minute.
 - The files in `data/` are the interface between page and backend. Units there: °C, km/h, cm,
   mm, %, times in UTC. Change writer, page and tests together.
 - Do not trust the sources: check types and times in `backend/sources.py`, skip a bad item instead
@@ -83,6 +83,12 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
   values that are days old: always check `time`.
 - The NÖVOG webcam server answers script user agents with 403. Feratel does not serve its images
   to other sites; the Hüttenkogel image comes from wetter.com.
+- Winter and summer view (ADR 0024): `season()` in `backend/__main__.py` decides for "auto"; a source that is
+  down must never switch to summer. `summer()` in `backend/api.py` and `web/app.js` repeat one rule.
+- Weather warnings: one that cannot be read fails the fetch, it is never skipped. "No weather warning" needs a
+  recent answer.
+- Color scales (ADR 0023): the limits are in `web/app.js`, the colors `--t…` and `--w…` in `web/style.css`.
+  The color is a mark next to the number, never the color of the text.
 - Times are shown in Europe/Vienna, whatever the time zone of the device is.
 - The wall layout hangs on `data-wall` and `data-wide` (set by `fitPage()`), not on media queries.
 - `setup.sh` follows the project template; only the configuration section, the `kiosk` and `autoupdate`
@@ -103,7 +109,8 @@ public sources → fetcher (backend/) → data/ → app: nginx (docker/nginx.con
 `tests/` covers the converters, the behavior when a source fails, the automatic update of `setup.sh`
 (with stand-ins for Docker), and the dictionaries (same
 keys, used keys and icons exist). No test uses the network. The page itself has no automated
-test: check it in a browser at 1920 × 1080, 2280 × 1080 (19:9), 2520 × 1080 (21:9) and 1080 × 1920, in both themes, both languages and at 390 px width.
+test: check it in a browser at 1920 × 1080, 2280 × 1080 (19:9), 2520 × 1080 (21:9) and 1080 × 1920, in both themes, both languages, both seasons
+(setting) and at 390 px width.
 
 ## Release
 
@@ -143,6 +150,9 @@ ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
   | snow height | Schneehöhe |
   | new snow | Neuschnee |
   | gusts | Böen |
+  | wind chill | Windchill |
+  | tile | Kachel |
+  | weather warning | Wetterwarnung |
   | out of date | veraltet |
   | station | Station |
   | avalanche bulletin | Lagebericht |
